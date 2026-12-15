@@ -1,0 +1,10 @@
+{
+  "sra_root": "/ZPOOL/data/projects/rf1-sra-linux2",
+  "wmh_root": "/ZPOOL/data/projects/rf1-wmh",
+  "exclusions_root": "/ZPOOL/data/sourcedata/sourcedata/rf1-sra-exclusions",
+  "lut": null,
+  "evidence": null,
+  "seed": 4517,
+  "sample_size": 20,
+  "older_from": null
+}
