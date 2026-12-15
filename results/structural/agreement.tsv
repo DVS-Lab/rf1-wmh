@@ -1,0 +1,9 @@
+scope	a	b	eligible_a	eligible_b	paired	paired_people	rho	rho_difference_mean	a_n	b_n	b_minus_a_n
+all	deepwmh_mm3	mwsc_mm3	0	0	0	0			0	0	0
+all	deepwmh_mm3	mwsc_wm_mm3	0	0	0	0			0	0	0
+all	deepwmh_mm3	ukbb_mm3	0	0	0	0			0	0	0
+all	deepwmh_mm3	ukbb_wm_mm3	0	0	0	0			0	0	0
+all	mwsc_mm3	mwsc_wm_mm3	0	0	0	0			0	0	0
+all	ukbb_mm3	ukbb_wm_mm3	0	0	0	0			0	0	0
+all	mwsc_mm3	ukbb_mm3	0	0	0	0			0	0	0
+all	mwsc_wm_mm3	ukbb_wm_mm3	0	0	0	0			0	0	0
