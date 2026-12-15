@@ -93,7 +93,7 @@ def git_for(repo):
     return git
 
 
-def diagnose(repo, dest, *, push=False):
+def diagnose(repo, dest, *, push=False, inspect_masks=False):
     """A later code update is fine. Match the published inputs, not the old code revision."""
     from .diagnostics import report
 
@@ -108,7 +108,9 @@ def diagnose(repo, dest, *, push=False):
             "The private run does not match the checked-out visits and QC. Check RF1_STRUCTURAL_OUT."
         )
     revision = git("log", "-1", "--format=%H", head, "--", *sources)
-    summary = report(Path(data["output"]), released[sources[0]], revision)
+    summary = report(
+        Path(data["output"]), released[sources[0]], revision, inspect_data=data if inspect_masks else None
+    )
     print(summary, flush=True)
     if push:
         _send(repo, data, released, diagnostic=summary.encode("utf-8"), expected_head=head)

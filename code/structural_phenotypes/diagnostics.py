@@ -41,7 +41,7 @@ def breakdown(lines, heading, counts):
         lines.append(f"| `{label}` | {n} |")
 
 
-def report(run, visits, revision):
+def report(run, visits, revision, *, inspect_data=None):
     """Use the same people and visits as the matched release, including unassigned maps."""
     if not re.fullmatch("[0-9a-f]{40}", revision):
         raise ValueError("Cannot identify the published structural tables.")
@@ -96,4 +96,8 @@ def report(run, visits, revision):
         "These counts alone cannot establish whether segmentation must be repeated.",
         "",
     ]
+    if inspect_data is not None:
+        from .probes import inspect_audit
+
+        lines.append(inspect_audit(inspect_data, public))
     return "\n".join(lines)

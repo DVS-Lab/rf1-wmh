@@ -11,18 +11,23 @@ python="$venv/bin/python"
 
 case "${1:-}" in
     -h|--help)
-        echo "Usage: bash code/run_structural.sh [preflight | publish | diagnose [--publish] | <audit options>]"
+        echo "Usage: bash code/run_structural.sh [preflight | publish | diagnose [--inspect-masks] [--publish] | <audit options>]"
         echo "Default: run the audit and prepare a private GitHub preview."
         echo "diagnose: print aggregate checks for the published audit. Add --publish to push counts."
+        echo "--inspect-masks: read existing DeepWMH files and summarize source evidence."
         echo "Use RF1_STRUCTURAL_OUT to choose a private output directory."
         exit 0 ;;
     publish|preflight|diagnose) action="$1"; shift ;;
     ""|-*) action=run ;;
     *) echo "Unknown action. See --help." >&2; exit 2 ;;
 esac
-if [[ "$action" == diagnose && $# != 0 && ( $# != 1 || "${1:-}" != --publish ) ]]; then
-    echo "Usage: bash code/run_structural.sh diagnose [--publish]" >&2
-    exit 2
+if [[ "$action" == diagnose ]]; then
+    for option in "$@"; do
+        case "$option" in
+            --inspect-masks|--publish) ;;
+            *) echo "Usage: bash code/run_structural.sh diagnose [--inspect-masks] [--publish]" >&2; exit 2 ;;
+        esac
+    done
 fi
 if [[ "$action" == publish && $# != 0 ]]; then
     echo "Publish uses the last prepared preview. No file arguments are accepted." >&2

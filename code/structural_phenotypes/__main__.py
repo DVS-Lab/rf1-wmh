@@ -46,6 +46,11 @@ def parse():
     parser.add_argument(
         "--prepare-github", action="store_true", help="Build a private release preview during a run"
     )
+    parser.add_argument(
+        "--inspect-masks",
+        action="store_true",
+        help="Diagnose DeepWMH encoding and inspect recorded session evidence",
+    )
     parser.add_argument("--config", type=Path)
     parser.add_argument(
         "--output-root", required=True, type=Path, help="Private directory outside both repositories"
@@ -53,6 +58,8 @@ def parse():
     for key in ("sra_root", "wmh_root", "lut", "evidence", "exclusions_root"):
         parser.add_argument("--" + key.replace("_", "-"))
     args = parser.parse_args()
+    if args.inspect_masks and args.action != "diagnose":
+        parser.error("--inspect-masks requires diagnose")
     if args.publish and args.action != "diagnose":
         parser.error("--publish requires diagnose")
     if args.prepare_github and args.action != "run":
@@ -295,7 +302,7 @@ def main():
             except BlockingIOError:
                 raise ValueError("Another run or publication is using this output directory.") from None
             if args.action == "diagnose":
-                diagnose(HERE.parents[1], dest, push=args.publish)
+                diagnose(HERE.parents[1], dest, push=args.publish, inspect_masks=args.inspect_masks)
                 return 0
             if args.action == "publish":
                 publish(HERE.parents[1], dest)

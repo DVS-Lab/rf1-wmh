@@ -420,3 +420,20 @@ class Publication(unittest.TestCase):
         self.assertFalse((self.repo / publish.DIAGNOSTIC).exists())
         self.local_diagnose()
         self.assertEqual((self.repo / publish.DIAGNOSTIC).read_text().strip(), proc.stdout.strip())
+        extended = subprocess.run(
+            [*cli, "diagnose", "--inspect-masks", *options],
+            cwd=self.repo,
+            env=env,
+            text=True,
+            capture_output=True,
+            timeout=60,
+        )
+        self.assertEqual(extended.returncode, 0, extended.stderr)
+        self.assertIn("Exactly binary after scaling | 3", extended.stdout)
+        self.assertIn("All three statistics files present | 1", extended.stdout)
+        self.assertNotIn("sub-", extended.stdout)
+        self.assertNotIn("PRIVATE", extended.stdout)
+        with patch.object(publish, "ORIGIN", self.local_origin), redirect_stdout(io.StringIO()):
+            publish.diagnose(self.repo, self.dest, push=True, inspect_masks=True)
+        self.assertEqual(self.git("diff", "--name-only", "HEAD^", "HEAD"), publish.DIAGNOSTIC)
+        self.assertEqual((self.repo / publish.DIAGNOSTIC).read_text().strip(), extended.stdout.strip())

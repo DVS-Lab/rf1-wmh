@@ -96,9 +96,41 @@ Counts cover the released RF1 population. DeepWMH failures come from recorded
 image checks for files at released visits. TrUE-Net and FreeSurfer totals also
 include maps and reconstructions without a known visit for released people.
 Only fixed labels, counts and a link to the input revision appear in the report.
-Unrecognized errors are grouped as `other_private_error`. No images are read.
+Unrecognized errors are grouped as `other_private_error`. The default diagnostic reads tables only.
 Publishing a new set of seven structural files leaves any previous diagnostic
 in place. Run the diagnostic again to update it for the new tables.
+
+### Investigate image checks and session links
+
+To examine the original DeepWMH files on Linux2 and add counts to the same
+report, use
+
+```bash
+bash code/run_structural.sh diagnose --inspect-masks --publish
+```
+
+Omit `--publish` for local inspection. This reads each DeepWMH mask serially
+after checking its path and SHA-256 against the audit. It never rewrites
+images or changes verified volumes. Use the same flag on retries. Publishing
+the shorter report again will replace the extended report.
+
+- **DeepWMH.** [The v1.0.1 final step](https://github.com/lchdl/DeepWMH/blob/v1.0.1/deepwmh/main/predict.py#L36-L48)
+  creates a 0/1 array. Its [save routine](https://github.com/lchdl/DeepWMH/blob/v1.0.1/deepwmh/utilities/data_io.py#L285-L286)
+  reuses the previous header. With integer storage, [NIfTI scaling](https://nipy.org/nibabel/nifti_images.html#data-scaling)
+  can put the decoded foreground slightly above or below one. Check for
+  exactly two raw integer endpoints, the expected slope and intercept,
+  and agreement with the reported count and volume. Intermediate codes do
+  not qualify. A separate check measures the largest qform versus sform
+  distance at the eight mask volume corners. These ranges describe the
+  discrepancy and do not define acceptance thresholds.
+- **TrUE-Net.** Count maps with session directories and possible filename
+  collisions. Use the existing map comparisons to count matches on grid,
+  voxel count and volume. Even a unique match needs independent evidence
+  connecting the output to the input scan and run.
+- **FreeSurfer.** Count reconstructions with complete statistics, readable
+  values, label lookup and T1 input evidence separately. A preprocessed
+  anatomical reference can hide the original BIDS filename. An indirect
+  T1 reference alone cannot assign a reconstruction to a visit.
 
 ## Configuration and evidence
 
@@ -251,12 +283,15 @@ Tests generate temporary fabricated records, NIfTI images, FreeSurfer volumes,
 surfaces, headers and logs. The real FSL boundary test skips when FSL is absent.
 
 Local development results on macOS with Python 3.12.14 and FSL 6.0.7.19
-were 53 passed, zero skipped in 101.812 seconds. The synthetic complete run
+were 57 passed, zero skipped in 63.594 seconds. The synthetic complete run
 without FSL returned 0. Two partial runs returned 3 with identical sorted
 TSV and CSV contents. Inaccessible and unsafe output checks returned 2.
 The FSL check excluded exactly 0.5 and counted two qualifying voxels as
 6 mm³ on the anisotropic test grid. Synthetic FLAIR, T1 and agreement
-panels were inspected for labels and alignment.
+panels were inspected for labels and alignment. The optional diagnostic
+reproduced the exact-equality failure on synthetic 8-bit and 16-bit scaled
+masks while leaving the original image checks unchanged. It distinguished
+an intermediate voxel code and classified simulated header offsets.
 
 Publication tests use disposable local Git remotes. They verify that the audit
 pushes only its seven preview files and that the separate diagnostic pushes
