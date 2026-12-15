@@ -72,6 +72,34 @@ rerun. If publication is blocked, do not copy private audit files into Git.
 | 3 | Private run finished with incomplete coverage or review needs. You may publish if the run printed a ready preview. |
 | 2 | Setup, execution or publication stopped. See the error and, for failed runs, the private `.pending-*/diagnostic.log`. |
 
+## Diagnose an already published run
+
+On Linux2, use the same account and `RF1_STRUCTURAL_OUT` setting as the original run.
+From the project checkout on `main`, run
+
+```bash
+git pull --ff-only origin main
+bash code/run_structural.sh diagnose --publish
+```
+
+This prints a Markdown report and pushes only `results/structural/diagnostics.md`
+to public `main`. Omit `--publish` for a local preview. There is no need to rerun
+the audit, start segmentation, copy a file or stage anything manually.
+
+The diagnostic uses the completed private run selected by `structural-ready.json`.
+It checks the release hashes, current exclusions and the exact committed
+`visits.tsv` and `qc.tsv`. A newer code revision is fine if both tables still match.
+If they differ, check the selected output root and checkout. Do not replace the
+original receipt or upload the source tables from the private run.
+
+Counts cover the released RF1 population. DeepWMH failures come from recorded
+image checks for files at released visits. TrUE-Net and FreeSurfer totals also
+include maps and reconstructions without a known visit for released people.
+Only fixed labels, counts and a link to the input revision appear in the report.
+Unrecognized errors are grouped as `other_private_error`. No images are read.
+Publishing a new set of seven structural files leaves any previous diagnostic
+in place. Run the diagnostic again to update it for the new tables.
+
 ## Configuration and evidence
 
 Defaults are in [example.json](example.json). Pass `--config /absolute/path/config.json`
@@ -223,16 +251,17 @@ Tests generate temporary fabricated records, NIfTI images, FreeSurfer volumes,
 surfaces, headers and logs. The real FSL boundary test skips when FSL is absent.
 
 Local development results on macOS with Python 3.12.14 and FSL 6.0.7.19
-were 50 passed, zero skipped in 99.346 seconds. The synthetic complete run
+were 53 passed, zero skipped in 101.812 seconds. The synthetic complete run
 without FSL returned 0. Two partial runs returned 3 with identical sorted
 TSV and CSV contents. Inaccessible and unsafe output checks returned 2.
 The FSL check excluded exactly 0.5 and counted two qualifying voxels as
 6 mm³ on the anisotropic test grid. Synthetic FLAIR, T1 and agreement
 panels were inspected for labels and alignment.
 
-Publication tests use disposable local Git remotes. They verify that only the
-seven preview files are published, retries leave the same commit in place and
-unrelated staged changes stay local. Other tests check exclusion changes,
+Publication tests use disposable local Git remotes. They verify that the audit
+pushes only its seven preview files and that the separate diagnostic pushes
+only the count report. They check that retries leave the same commit in place
+and unrelated staged changes stay local. Other tests check exclusion changes,
 unexpected destinations, stale revisions, concurrent publication and altered
 preview files.
 

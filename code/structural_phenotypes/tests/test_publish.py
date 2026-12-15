@@ -1,6 +1,8 @@
 """Exercise the public boundary with invented visits and disposable, local-only Git remotes."""
 
 import csv
+from contextlib import redirect_stdout
+import io
 from pathlib import Path
 import json
 import os
@@ -232,6 +234,107 @@ class Publication(unittest.TestCase):
         self.assertEqual(self.git("rev-parse", "HEAD"), head)
         self.assertEqual(self.git("ls-remote", "origin", "refs/heads/main").split()[0], head)
 
+    def prepare_diagnostic(self):
+        self.prepare()
+        self.local_push()
+        self.source = self.git("rev-parse", "HEAD")
+        # The audit and its seven-file release preceded the diagnostic code.
+        write(self.repo / "code/run_structural.sh", "new workflow")
+        self.git("add", "code/run_structural.sh")
+        self.git("commit", "-m", "Add diagnostic")
+        self.git("push", "origin", "main")
+        write(
+            self.run / "wmh_candidates.tsv",
+            "subject\tsession\tvariant\tpath\n"
+            "sub-00007\tses-01\tdeepwmh\t/private/file1\n"
+            "sub-00007\tses-01\tdeepwmh\t/private/file1\n"
+            "sub-00007\tses-01\tdeepwmh\t/private/file2\n"
+            "sub-00007\tses-02\tdeepwmh\t/private/wrongvisit\n"
+            "sub-00007\t\tmwsc\t/private/map\n"
+            "sub-00007\tses-01\tukbb\t/private/map2\n"
+            "sub-00007\tses-01\tukbb_wm\t\n"
+            "sub-00008\tses-01\tmwsc\tPRIVATE\n",
+        )
+        write(
+            self.run / "discrepancies.tsv",
+            "target\treason\tdetail\n"
+            "/private/file1\timage_check_failed\tgrid_mismatch\n"
+            "/private/file2\timage_check_failed\tPRIVATE email@example.invalid\n"
+            "/private/wrongvisit\timage_check_failed\tnonbinary\n"
+            "/private/map\timage_check_failed\tnot_3d\n",
+        )
+        write(
+            self.run / "anatomy.tsv",
+            "subject\tclassification\nsub-00007\tunresolved\nsub-00007\tPRIVATE\nsub-00008\treused\n",
+        )
+
+    def local_diagnose(self, push=True):
+        log = io.StringIO()
+        with patch.object(publish, "ORIGIN", self.local_origin), redirect_stdout(log):
+            publish.diagnose(self.repo, self.dest, push=push)
+        return log.getvalue()
+
+    def test_diagnostic_after_update_only_publishes_counts(self):
+        self.prepare_diagnostic()
+        before = self.git("rev-parse", "HEAD")
+        path = self.repo / publish.DIAGNOSTIC
+        write(self.repo / "local.tsv", "PRIVATE")
+        self.git("add", "--", "local.tsv")
+        preview = self.local_diagnose(push=False)
+        self.assertFalse(path.exists())
+        self.assertIn(self.source, preview)
+        for label in (
+            "DeepWMH files for released visits | 2",
+            "DeepWMH image check failures | 2",
+            "TrUE-Net maps | 2",
+            "TrUE-Net maps without a unique session | 1",
+            "FreeSurfer reconstructions | 2",
+            "`grid_mismatch` | 1",
+            "`other_private_error` | 1",
+            "`unresolved` | 1",
+            "`other` | 1",
+        ):
+            self.assertIn(label, preview)
+        for text in ("sub-", "ses-", "PRIVATE", "/private", "@", "reused", "nonbinary", "not_3d"):
+            self.assertNotIn(text, preview)
+        self.local_diagnose()
+        self.assertEqual(path.read_text().strip(), preview.strip())
+        self.assertEqual(self.git("diff", "--name-only", before, "HEAD"), publish.DIAGNOSTIC)
+        self.assertEqual(self.git("diff", "--cached", "--name-only"), "local.tsv")
+        head = self.git("rev-parse", "HEAD")
+        self.assertEqual(self.git("ls-remote", "origin", "refs/heads/main").split()[0], head)
+        self.local_diagnose()
+        self.assertEqual(self.git("rev-parse", "HEAD"), head)
+
+    def test_diagnostic_checks_source_tables_and_exclusions(self):
+        self.prepare_diagnostic()
+        hold = self.policy / "Smith-SRA-00007"
+        hold.mkdir()
+        with self.assertRaisesRegex(ValueError, "eligibility changed"):
+            self.local_diagnose()
+        hold.rmdir()
+        write(self.repo / publish.DEST / "qc.tsv", "different")
+        self.git("commit", "-am", "Later results")
+        self.git("push", "origin", "main")
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            self.local_diagnose()
+        self.assertFalse((self.repo / publish.DIAGNOSTIC).exists())
+
+    def test_diagnostic_blocks_bad_tables_and_unrelated_history(self):
+        self.prepare_diagnostic()
+        self.git("commit", "--allow-empty", "-m", "Unrelated")
+        with self.assertRaisesRegex(ValueError, "history"):
+            self.local_diagnose()
+        table = self.run / "anatomy.tsv"
+        write(table, "subject\n")
+        with self.assertRaisesRegex(ValueError, "columns"):
+            self.local_diagnose()
+        table.unlink()
+        table.symlink_to(self.run / "wmh_candidates.tsv")
+        with self.assertRaisesRegex(ValueError, "linked"):
+            self.local_diagnose()
+        self.assertFalse((self.repo / publish.DIAGNOSTIC).exists())
+
     def test_real_preview_and_publication(self):
         tmp = self.root / "dataset"
         config = fixture(tmp)
@@ -305,3 +408,15 @@ class Publication(unittest.TestCase):
         self.assertTrue(all(r["visual_qc"] == "unreviewed" for r in read(public / "qc.tsv")))
         for fig in (public / "figures").glob("*.png"):
             self.assertTrue(fig.read_bytes().startswith(b"\x89PNG"))
+
+        cli = cmd if cmd[0] == "bash" else cmd[:3]
+        options = [] if cmd[0] == "bash" else ["--output-root", str(self.dest)]
+        proc = subprocess.run(
+            [*cli, "diagnose", *options], cwd=self.repo, env=env, text=True, capture_output=True, timeout=60
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("3 people and 4 visits", proc.stdout)
+        self.assertNotIn("PRIVATE", proc.stdout)
+        self.assertFalse((self.repo / publish.DIAGNOSTIC).exists())
+        self.local_diagnose()
+        self.assertEqual((self.repo / publish.DIAGNOSTIC).read_text().strip(), proc.stdout.strip())

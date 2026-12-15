@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run privately by default. Only the explicit publish action contacts GitHub.
+# Run privately by default. Only explicit publication sends results to GitHub.
 set -euo pipefail
 umask 077
 unset PYTHONPATH PYTHONHOME
@@ -11,14 +11,19 @@ python="$venv/bin/python"
 
 case "${1:-}" in
     -h|--help)
-        echo "Usage: bash code/run_structural.sh [preflight | publish | <audit options>]"
+        echo "Usage: bash code/run_structural.sh [preflight | publish | diagnose [--publish] | <audit options>]"
         echo "Default: run the audit and prepare a private GitHub preview."
+        echo "diagnose: print aggregate checks for the published audit. Add --publish to push counts."
         echo "Use RF1_STRUCTURAL_OUT to choose a private output directory."
         exit 0 ;;
-    publish|preflight) action="$1"; shift ;;
+    publish|preflight|diagnose) action="$1"; shift ;;
     ""|-*) action=run ;;
     *) echo "Unknown action. See --help." >&2; exit 2 ;;
 esac
+if [[ "$action" == diagnose && $# != 0 && ( $# != 1 || "${1:-}" != --publish ) ]]; then
+    echo "Usage: bash code/run_structural.sh diagnose [--publish]" >&2
+    exit 2
+fi
 if [[ "$action" == publish && $# != 0 ]]; then
     echo "Publish uses the last prepared preview. No file arguments are accepted." >&2
     exit 2

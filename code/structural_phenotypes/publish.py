@@ -20,6 +20,8 @@ DEST = "results/structural"
 PATHS = tuple(f"{DEST}/{name}" for name in FILES)
 WORKFLOW = ("code/structural_phenotypes", "code/run_structural.sh")
 MESSAGE = "Publish RF1 structural visit candidates and technical QC"
+DIAGNOSTIC = f"{DEST}/diagnostics.md"
+DIAGNOSTIC_MESSAGE = "Publish aggregate RF1 structural diagnostics"
 ORIGIN = re.compile(
     r"(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)DVS-Lab/rf1-wmh(?:\.git)?/?", re.I
 )
@@ -83,17 +85,48 @@ def load_ready(dest):
     return data, payload
 
 
-def publish(repo, dest):
-    """Only the enumerated blobs may differ from the last fetched main."""
-    data, payload = load_ready(dest)
-    print("Selected preview:", Path(data["output"]) / "github", flush=True)
-    base = data["repositories"]["code"]["commit"]
-    if not base or not re.fullmatch("[a-f0-9]{40}", base):
-        raise ValueError("Missing run revision")
-
+def git_for(repo):
     def git(*args, binary=False):
         res = subprocess.run(["git", "-C", str(repo), *args], check=True, stdout=subprocess.PIPE)
         return res.stdout if binary else res.stdout.decode().strip()
+
+    return git
+
+
+def diagnose(repo, dest, *, push=False):
+    """A later code update is fine. Match the published inputs, not the old code revision."""
+    from .diagnostics import report
+
+    data, released = load_ready(dest)
+    git = git_for(repo)
+    sources = (f"{DEST}/visits.tsv", f"{DEST}/qc.tsv")
+    head = git("rev-parse", "HEAD")
+    if git("status", "--porcelain", "--", *sources) or any(
+        git("cat-file", "blob", f"{head}:{path}", binary=True) != released[path] for path in sources
+    ):
+        raise ValueError(
+            "The private run does not match the checked-out visits and QC. Check RF1_STRUCTURAL_OUT."
+        )
+    revision = git("log", "-1", "--format=%H", head, "--", *sources)
+    summary = report(Path(data["output"]), released[sources[0]], revision)
+    print(summary, flush=True)
+    if push:
+        _send(repo, data, released, diagnostic=summary.encode("utf-8"), expected_head=head)
+
+
+def publish(repo, dest):
+    data, released = load_ready(dest)
+    print("Selected preview:", Path(data["output"]) / "github", flush=True)
+    _send(repo, data, released)
+
+
+def _send(repo, data, released, *, diagnostic=None, expected_head=None):
+    """Only the enumerated blobs may differ from the last fetched main."""
+    git = git_for(repo)
+    if diagnostic is None:
+        paths, message, payload = PATHS, MESSAGE, released
+    else:
+        paths, message, payload = (DIAGNOSTIC,), DIAGNOSTIC_MESSAGE, {DIAGNOSTIC: diagnostic}
 
     if git("branch", "--show-current") != "main":
         raise ValueError("Publish from main only.")
@@ -103,20 +136,31 @@ def publish(repo, dest):
             raise ValueError("Expected exactly one DVS-Lab/rf1-wmh GitHub origin.")
     if git("status", "--porcelain", "--", *WORKFLOW):
         raise ValueError("Local workflow edits. Preserve them before publishing.")
-    if git("log", "-1", "--format=%H", "--", *WORKFLOW) != data["workflow_revision"]:
-        raise ValueError("Workflow changed. Pull and rerun.")
-    for path in PATHS:
+    if diagnostic is None:
+        if git("log", "-1", "--format=%H", "--", *WORKFLOW) != data["workflow_revision"]:
+            raise ValueError("Workflow changed. Pull and rerun.")
+        base = data["repositories"]["code"]["commit"]
+        if not base or not re.fullmatch("[a-f0-9]{40}", base):
+            raise ValueError("Missing run revision")
+    for path in paths:
         p = repo / path
         if p.resolve() != p or (p.exists() and not p.is_file()):
             raise ValueError("Unsafe results destination")
-    if git("status", "--porcelain", "--untracked-files=all", "--", *PATHS):
+    if git("status", "--porcelain", "--untracked-files=all", "--", *paths):
         raise ValueError("Local edits in managed results. Review git status first.")
-    if git("ls-files", "--others", "--ignored", "--exclude-standard", "--", *PATHS):
+    if git("ls-files", "--others", "--ignored", "--exclude-standard", "--", *paths):
         raise ValueError("An ignored file occupies a results path.")
 
     git("fetch", "--no-tags", "origin", "refs/heads/main")
     remote = git("rev-parse", "FETCH_HEAD")
     head = git("rev-parse", "HEAD")
+    if diagnostic is not None:
+        if head != expected_head:
+            raise ValueError("Checkout changed while reading the audit. Repeat the diagnostic.")
+        # Only a direct child of the fetched tip, with this exact report, is a valid retry.
+        base = remote
+        if head != remote and git("show", "-s", "--format=%P", head) != remote:
+            raise ValueError("Main changed. Check local edits, fast-forward and repeat the diagnostic.")
     if head == base:
         if remote != base:
             raise ValueError("Remote main changed. Check local edits, fast-forward and rerun.")
@@ -127,11 +171,11 @@ def publish(repo, dest):
             with tempfile.NamedTemporaryFile(dir=p.parent, delete=False) as tmp:
                 tmp.write(content)
             Path(tmp.name).replace(p)
-        git("add", "--", *PATHS)
-        if not git("diff", "--cached", "--name-only", "--", *PATHS):
+        git("add", "--", *paths)
+        if not git("diff", "--cached", "--name-only", "--", *paths):
             print("Public results already match origin/main.")
             return
-        git("commit", "--only", "-m", MESSAGE, "--", *PATHS)
+        git("commit", "--only", "-m", message, "--", *paths)
         head = git("rev-parse", "HEAD")
 
     # Includes the retry case after an interrupted push. Never send prior local
@@ -139,15 +183,15 @@ def publish(repo, dest):
     if (
         remote not in (head, base)
         or git("show", "-s", "--format=%P", head) != base
-        or git("show", "-s", "--format=%B", head) != MESSAGE
-        or not set(git("diff", "--no-renames", "--name-only", base, head).splitlines()) <= set(PATHS)
+        or git("show", "-s", "--format=%B", head) != message
+        or not set(git("diff", "--no-renames", "--name-only", base, head).splitlines()) <= set(paths)
     ):
         raise ValueError("Unexpected Git history. Inspect git status and git log before publishing.")
     for path, content in payload.items():
         if git("cat-file", "blob", f"{head}:{path}", binary=True) != content:
             raise ValueError("Committed files differ from the preview. Push stopped.")
     if remote != head:
-        verify_policy(data, payload)
+        verify_policy(data, released)
         git("push", "--no-follow-tags", "--recurse-submodules=no", "origin", head + ":refs/heads/main")
     if git("ls-remote", "origin", "refs/heads/main").split()[0] != head:
         raise ValueError("Could not confirm the remote commit. Inspect origin/main.")

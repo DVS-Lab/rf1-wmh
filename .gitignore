@@ -153,7 +153,7 @@ derivatives/truenet-preprocess
 derivatives/truenet-evaluate/sub-*
 *.asv
 
-# Structural runs stay outside the checkout. Only seven generated files belong in Git.
+# Structural runs stay outside the checkout. Allow seven release files and one aggregate diagnostic.
 structural-v1-*/
 .pending-*/
 structural-ready.json
@@ -163,6 +163,7 @@ structural-ready.json
 !/results/structural/qc.tsv
 !/results/structural/coverage.tsv
 !/results/structural/agreement.tsv
+!/results/structural/diagnostics.md
 !/results/structural/figures/
 /results/structural/figures/*
 !/results/structural/figures/distributions.png

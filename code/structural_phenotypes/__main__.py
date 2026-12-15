@@ -1,4 +1,4 @@
-"""Run with python -B code/structural_phenotypes {preflight,run,publish} --output-root ..."""
+"""Run with python -B code/structural_phenotypes {preflight,run,publish,diagnose} --output-root ..."""
 
 from __future__ import annotations
 
@@ -38,8 +38,11 @@ def git(root, *args):
 
 
 def parse():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["preflight", "run", "publish"])
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("action", choices=["preflight", "run", "publish", "diagnose"])
+    parser.add_argument(
+        "--publish", action="store_true", help="Publish only the aggregate diagnostic report"
+    )
     parser.add_argument(
         "--prepare-github", action="store_true", help="Build a private release preview during a run"
     )
@@ -50,6 +53,8 @@ def parse():
     for key in ("sra_root", "wmh_root", "lut", "evidence", "exclusions_root"):
         parser.add_argument("--" + key.replace("_", "-"))
     args = parser.parse_args()
+    if args.publish and args.action != "diagnose":
+        parser.error("--publish requires diagnose")
     if args.prepare_github and args.action != "run":
         parser.error("--prepare-github requires run")
     settings = json.loads(args.config.read_text()) if args.config else {}
@@ -277,9 +282,9 @@ def main():
     try:
         args, cfg = parse()
         dest = private_output(args.output_root, cfg)
-        if args.action == "publish" or args.prepare_github:
+        if args.action in ("publish", "diagnose") or args.prepare_github:
             import fcntl
-            from structural_phenotypes.publish import READY, mark_ready, publish
+            from structural_phenotypes.publish import READY, diagnose, mark_ready, publish
 
             # Hold the lock through the run or push so concurrent shells cannot
             # replace the selected preview. The process releases it on exit.
@@ -289,6 +294,9 @@ def main():
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 raise ValueError("Another run or publication is using this output directory.") from None
+            if args.action == "diagnose":
+                diagnose(HERE.parents[1], dest, push=args.publish)
+                return 0
             if args.action == "publish":
                 publish(HERE.parents[1], dest)
                 return 0

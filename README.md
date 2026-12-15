@@ -15,6 +15,9 @@ as an active project path.
 Run `bash code/run_structural.sh` on Linux2 for the structural MRI audit and a
 private preview. The [structural runbook](code/structural_phenotypes/README.md)
 describes the separate publication step for public subject-level results.
+After publishing, `bash code/run_structural.sh diagnose --publish` shares
+[aggregate diagnostic counts](code/structural_phenotypes/README.md#diagnose-an-already-published-run)
+from the completed audit.
 
 ## Repository Layout
 
