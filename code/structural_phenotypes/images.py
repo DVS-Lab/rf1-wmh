@@ -142,14 +142,49 @@ def agrees(raw, actual, header):
     return abs(value - actual) <= tolerance and (value == 0) == (actual == 0)
 
 
+def endpoint_count(img):
+    """Recognize the precise integer representation of a saved floating 0/1 array.
+
+    No intensity threshold or rounding. Every stored code must be a dtype endpoint.
+    Reject constant images, intermediate codes and arbitrary two-level encodings.
+    """
+    proxy = img.dataobj
+    dtype = img.get_data_dtype()
+    if dtype.kind not in "ui" or dtype.itemsize > 2:
+        return None
+    limits = np.iinfo(dtype)
+    low, high = int(limits.min), int(limits.max)
+    slope = float(np.float32(1.0 / (high - low)))
+    intercept = float(np.float32(-low / (high - low)))
+    if (proxy.slope, proxy.inter) != (slope, intercept) or low * slope + intercept != 0:
+        return None
+    if not 0 < abs(high * slope + intercept - 1) <= np.finfo(np.float32).eps:
+        return None
+    raw = proxy.get_unscaled()
+    if not ((raw == low) | (raw == high)).all():
+        return None
+    count = int(np.count_nonzero(raw == high))
+    return count if 0 < count < raw.size else None
+
+
 def quantify(path, deep, row):
     img, a = load(path, True)
     row.update(geometry(img), minimum=float(a.min()), maximum=float(a.max()))
-    if deep and not ((a == 0) | (a == 1)).all():
-        raise ValueError("nonbinary")
-    if a.min() < 0 or a.max() > 1:
-        raise ValueError("invalid_probability_scale")
-    n = int(np.count_nonzero(a if deep else a > 0.5))
+    if deep:
+        if ((a == 0) | (a == 1)).all():
+            row["mask_encoding"] = "binary_0_1"
+            n = int(np.count_nonzero(a))
+        else:
+            # Accept only the observed 8-bit encoding. Check the raw labels
+            # and exact scaling before counting. Never threshold a probability.
+            n = endpoint_count(img) if img.get_data_dtype() == np.uint8 else None
+            if n is None:
+                raise ValueError("nonbinary")
+            row["mask_encoding"] = "uint8_0_255_scaled"
+    else:
+        if a.min() < 0 or a.max() > 1:
+            raise ValueError("invalid_probability_scale")
+        n = int(np.count_nonzero(a > 0.5))
     vol = n * row["voxel_mm3"]
     row.update(recomputed_vox=n, recomputed_mm3=vol)
     issues = []

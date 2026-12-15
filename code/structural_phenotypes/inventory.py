@@ -147,6 +147,8 @@ def read_scan(st, path, sub, ses, modality):
         except IMAGE_ERRORS as exc:
             st.issue("invalid_acquisition", path, exc)
             flags.append("invalid_acquisition")
+            if str(exc) == "qform_sform_conflict":
+                flags.append("qform_sform_conflict")
     row["flags"] = join(flags)
     if flags:
         st.issue(row["flags"], path)

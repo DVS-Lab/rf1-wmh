@@ -25,6 +25,7 @@ from structural_phenotypes.inventory import inventory
 from structural_phenotypes.metrics import ranks, spearman
 from structural_phenotypes.wmh import wmh
 from structural_phenotypes.qc import project
+from structural_phenotypes.release import tables
 
 SUB, SES = "sub-00007", "ses-01"
 
@@ -445,6 +446,113 @@ class Workflow(Base):
         for private in (SUB, "ses-", "/", "Traceback", str(self.tmp), "00009"):
             self.assertNotIn(private, aggregate)
         self.assertNotRegex(aggregate, r" = \d\b|\d{4}-\d{2}-\d{2}")
+
+
+class Recovery(Base):
+    def public(self):
+        st, _ = self.read()
+        visits, status, _ = project(st)
+        _, rows, checks = tables(st, visits, status)
+        return rows, {(q["session"], q["measure"]): q for q in checks}
+
+    def test_scaled_deepwmh_and_separate_geometry_holds(self):
+        flair = scan(self.s, SUB, SES, "FLAIR")
+        path = deep(self.w, flair)
+        img = nib.load(path)
+        scaled = nib.Nifti1Image(img.get_fdata(), img.affine, header=img.header.copy())
+        scaled.set_data_dtype(np.uint8)
+        nib.save(scaled, path)
+        before = digest(path)
+        visits, qc = self.public()
+        self.assertAlmostEqual(visits[0]["deepwmh_mm3"], 6)
+        self.assertTrue(qc[SES, "deepwmh_mm3"]["source_verified"])
+        self.assertEqual(digest(path), before)
+        moved = scaled.affine.copy()
+        moved[0, 3] = 0.25
+        scaled.set_qform(moved, code=1)
+        nib.save(scaled, path)
+        visits, qc = self.public()
+        flags = qc[SES, "deepwmh_mm3"]["technical_flags"]
+        self.assertIsNone(visits[0]["deepwmh_mm3"])
+        self.assertIn("mask_qform_sform_conflict", flags)
+        self.assertNotIn("flair_qform_sform_conflict", flags)
+        raw = nib.load(flair)
+        changed = nib.Nifti1Image(raw.get_fdata(), raw.affine, raw.header.copy())
+        changed.set_qform(moved, code=1)
+        nib.save(changed, flair)
+        visits, qc = self.public()
+        flags = qc[SES, "deepwmh_mm3"]["technical_flags"]
+        self.assertIn("mask_qform_sform_conflict", flags)
+        self.assertIn("flair_qform_sform_conflict", flags)
+        self.assertIsNone(visits[0]["deepwmh_mm3"])
+
+    def test_archived_maps_can_be_compared_but_never_assigned(self):
+        f = scan(self.s, SUB, SES, "FLAIR")
+        t = scan(self.s, SUB, SES, "T1w")
+        _, p = truenet(self.w, t, f)
+        # The second collection has no session-named summary or evidence ledger.
+        archive = p.parent.with_name("truenet-evaluate-PRIVATE")
+        (archive / SUB).mkdir(parents=True)
+        (p.parent / SUB / "ukbb").rename(archive / SUB / "ukbb")
+        write(archive / "truenet-summary.tsv", p.read_text())
+        write(p.with_name("truenet-summary_ses-02.tsv"), p.read_text())
+        scan(self.s, SUB, "ses-02", "FLAIR", offset=1)
+        visits, qc = self.public()
+        self.assertEqual(len(visits), 2)
+        for ses in (SES, "ses-02"):
+            for model, kind in (("mwsc", "same"), ("ukbb", "other")):
+                for variant in ("_mm3", "_wm_mm3"):
+                    q = qc[ses, model + variant]
+                    self.assertIn("map_match_" + kind + "_collection", q["technical_flags"])
+                    self.assertIn("map_matches_multiple_visits", q["technical_flags"])
+                    self.assertFalse(q["source_verified"] or q["processed"])
+                    self.assertTrue(all(v[model + variant] is None for v in visits))
+        self.assertNotIn("PRIVATE", str(qc))
+
+    def test_numbers_alone_and_wrapper_warning(self):
+        f = scan(self.s, SUB, SES, "FLAIR")
+        t = scan(self.s, SUB, SES, "T1w")
+        _, p = truenet(self.w, t, f)
+        write(p.with_name("truenet-summary_ses-02.tsv"), p.read_text())
+        other = scan(self.s, SUB, "ses-02", "FLAIR", offset=1)
+        nii(other, np.arange(6).reshape(1, 2, 3))
+        st, _ = self.read()
+        st.aux["ses-02"].add(SUB)
+        visits, status, _ = project(st)
+        _, rows, checks = tables(st, visits, status)
+        flags = {(r["session"], r["measure"]): r["technical_flags"] for r in checks}
+        self.assertIn("map_match_same_collection", flags[SES, "ukbb_mm3"])
+        self.assertNotIn("map_matches_multiple_visits", flags[SES, "ukbb_mm3"])
+        second = flags["ses-02", "ukbb_mm3"]
+        self.assertIn("map_numbers_only", second)
+        self.assertNotIn("map_match_same_collection", second)
+        self.assertIn("possible_cross_visit_t1", second)
+        self.assertNotIn("possible_cross_visit_t1", flags["ses-02", "deepwmh_mm3"])
+        self.assertTrue(all(r["ukbb_mm3"] is None for r in rows))
+
+    def test_original_match_is_visit_specific_and_never_assigned(self):
+        raw = nib.load(scan(self.s, SUB, SES, "T1w"))
+        scan(self.s, SUB, "ses-02", "T1w", offset=1)
+        fs = reconstruction(self.s, SUB, [])
+        (fs.parent / "FreeSurferColorLUT.txt").unlink()
+        original = fs / "mri/orig/001.mgz"
+        original.parent.mkdir(parents=True)
+        flip = raw.as_reoriented(np.array([[0, -1], [1, 1], [2, 1]]))
+        nib.save(nib.MGHImage(flip.get_fdata(dtype=np.float32), flip.affine), original)
+        visits, qc = self.public()
+        k = "hippo_bilat_mm3"
+        self.assertIn("fs_orig_exact_match", qc[SES, k]["technical_flags"])
+        self.assertIn("lut_unverified", qc[SES, k]["technical_flags"])
+        self.assertNotIn("lut_unverified", qc[SES, "etiv_mm3"]["technical_flags"])
+        self.assertIn("fs_orig_compared", qc["ses-02", k]["technical_flags"])
+        self.assertNotIn("fs_orig_exact_match", qc["ses-02", k]["technical_flags"])
+        self.assertTrue(all(v[k] is None and v["etiv_mm3"] is None for v in visits))
+        # Equal voxel values but a shifted grid must not trigger an exact match.
+        moved = raw.affine.copy()
+        moved[1, 3] += 2
+        nib.save(nib.MGHImage(raw.get_fdata(dtype=np.float32), moved), original)
+        _, qc = self.public()
+        self.assertNotIn("fs_orig_exact_match", qc[SES, k]["technical_flags"])
 
 
 class AdditionalChecks(Base):

@@ -241,6 +241,7 @@ def compare_unbound(st, root, row, img, arr, tables):
                 summary=entry["summary"],
                 line=entry["line"],
                 proposed_session=ses,
+                same_collection=Path(entry["summary"]).parent == root,
                 identity="unresolved",
                 count_match=number(entry["reported_vox"]) == n,
                 mm3_match=agrees(entry["reported_mm3"], row["recomputed_mm3"], n * row["header_mm3"]),
@@ -360,6 +361,10 @@ def inspect(st, root, key, path, entry, extra, tables=None):
     except Exception as exc:
         # Continue other acquisitions on corrupt images and malformed optional records.
         flags.append("image_check_failed")
+        if str(exc) == "qform_sform_conflict" and deep and "recomputed_vox" not in row:
+            flags.append("mask_qform_sform_conflict")
+        elif str(exc) in {"grid_mismatch", "nonbinary", "invalid_affine_or_voxel_size"}:
+            flags.append(str(exc))
         st.issue("image_check_failed", path, exc)
 
 
@@ -464,10 +469,20 @@ def wmh(st):
                     st.issue("failure_in_log", p)
     st.manifest["fsl_boundary"] = probe_fsl(st.out)
     for pattern, deep in (("deepwmh*", True), ("truenet-evaluate*", False)):
-        for root in sorted((st.wmh / "derivatives").glob(pattern)):
-            if not root.is_dir():
-                continue
-            tables = summaries(st, root, deep)
+        collections = {
+            root: summaries(st, root, deep)
+            for root in sorted((st.wmh / "derivatives").glob(pattern))
+            if root.is_dir()
+        }
+        # Older collections can still contain an earlier visit's maps. Compare
+        # across collections only for unbound predictions, never to assign a visit.
+        comparisons = defaultdict(list)
+        if not deep:
+            for tables in collections.values():
+                for key, entries in tables.items():
+                    if key[1] and key[2] in TRUE:
+                        comparisons[key].extend(entries)
+        for root, tables in collections.items():
             native = maps(st, root, deep, tables)
             log_keys = audit_logs(st, root, deep)
             for (sub, ses, variant), entries in tables.items():
@@ -490,7 +505,7 @@ def wmh(st):
                 # Never multiply duplicated summaries by alternative maps.
                 if len(entries) == len(candidates) == 1:
                     path, flags = candidates[0]
-                    inspect(st, root, key, path, entries[0], flags, tables)
+                    inspect(st, root, key, path, entries[0], flags, comparisons)
                 else:
                     for entry in entries:
                         inspect(st, root, key, None, entry, [])
@@ -499,7 +514,7 @@ def wmh(st):
                             flags.append("duplicate_summary")
                         if len(candidates) > 1:
                             flags.append("competing_maps")
-                        inspect(st, root, key, path, {}, flags, tables)
+                        inspect(st, root, key, path, {}, flags, comparisons)
                     if not entries and not candidates:
                         inspect(st, root, key, None, {}, [])
     hashes = defaultdict(list)

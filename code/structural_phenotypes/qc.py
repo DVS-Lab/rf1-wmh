@@ -4,7 +4,7 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 
 import numpy as np
-from .core import ANAT, ENDPOINTS, WMH, join, number
+from .core import ANAT, ENDPOINTS, HIP, WMH, join, number
 from .metrics import describe, spearman
 
 PAIRS = [(WMH[0], k) for k in WMH[1:]] + [
@@ -117,8 +117,58 @@ def index(st):
     return by, audit
 
 
+def recovery_notes(st):
+    """Diagnostic leads only. Never add a source or change a measurement here."""
+    notes = defaultdict(set)
+    for a in st.acq.values():
+        if "qform_sform_conflict" in a["flags"].split("|"):
+            is_t1 = a["modality"] == "T1w"
+            for measure in ANAT if is_t1 else WMH:
+                notes[a["subject"], a["session"], measure].add(
+                    "t1w_qform_sform_conflict" if is_t1 else "flair_qform_sform_conflict"
+                )
+
+    # One map may have several comparisons. Resolve neither identity nor
+    # provenance by its count, even if the grid also agrees at only one visit.
+    maps = {r["estimate_id"]: r for r in st.lesions if r.get("path") and not r["session"]}
+    matched = defaultdict(set)
+    for check in st.map_checks:
+        r = maps.get(check["estimate_id"])
+        if not r or not r.get("resolved") or not (check["count_match"] and check["mm3_match"]):
+            continue
+        key = (r["subject"], check["proposed_session"], r["variant"] + "_mm3")
+        if not check["matching_grids"]:
+            notes[key].add("map_numbers_only")
+            continue
+        notes[key].add(
+            "map_match_same_collection" if check["same_collection"] else "map_match_other_collection"
+        )
+        matched[r["resolved"]].add(key)
+    for keys in matched.values():
+        if len({k[1] for k in keys}) > 1:
+            for key in keys:
+                notes[key].add("map_matches_multiple_visits")
+
+    # A match describes one imported volume. Other inputs or reconstructions
+    # could exist, so this remains separate from the actual input ledger.
+    fs = {r["estimate_id"]: r for r in st.anatomy}
+    for link in st.links:
+        if link["role"] != "orig_comparison" or link["estimate_id"] not in fs:
+            continue
+        row = fs[link["estimate_id"]]
+        for k in ANAT:
+            key = row["subject"], link["source_session"], k
+            notes[key].add("fs_orig_compared")
+            if link["status"] == "equal":
+                notes[key].add("fs_orig_exact_match")
+            if k in HIP and not row["lut_verified"]:
+                notes[key].add("lut_unverified")
+    return notes
+
+
 def project(st):
     by, audit = index(st)
+    notes = recovery_notes(st)
     visits = []
     statuses = []
     unresolved = defaultdict(set)
@@ -184,6 +234,9 @@ def project(st):
             v[k + "_reason"] = details
             v["_reasons"][k] = failure
             candidates = [chosen] if chosen else [q["_record"] for q in rows]
+            evidence_flags = notes[sub, ses, k]
+            if k in WMH[1:] and sub in st.aux.get(ses, set()):
+                evidence_flags.add("possible_cross_visit_t1")
             status = dict(
                 subject=sub,
                 session=ses,
@@ -198,6 +251,7 @@ def project(st):
                 version=join(r["version"] for r in candidates) or "unknown",
                 value=v[k],
                 technical_reason=details,
+                recovery_evidence=join(evidence_flags),
                 **qc_fields(),
                 **meta(chosen["_sources"] if chosen else sources),
             )

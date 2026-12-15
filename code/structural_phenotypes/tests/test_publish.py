@@ -65,8 +65,9 @@ class PublicFields(unittest.TestCase):
             st.add("sub-00010", "ses-01", "flair_manifest")
             visits, status, _ = project(st)
             status[0]["technical_reason"] = "summary_only|PRIVATE|source_excluded"
+            status[0]["recovery_evidence"] = "PRIVATE|/private/file|fs_orig_compared"
             _, public, qc = release.tables(st, visits, status)
-            self.assertEqual(qc[0]["technical_flags"], "summary_only")
+            self.assertEqual(qc[0]["technical_flags"], "fs_orig_compared|summary_only")
             self.assertEqual([v["subject"] for v in public], ["sub-00007"])
             self.assertEqual({q["subject"] for q in qc}, {"sub-00007"})
             status[0]["first_failure"] = "PRIVATE"

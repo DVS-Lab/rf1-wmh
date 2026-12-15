@@ -13,38 +13,13 @@ import numpy as np
 
 from .core import TRUE, number, sha
 from .diagnostics import rows
-from .images import agrees, geometry
+from .images import agrees, endpoint_count, geometry
 
 
 SCALED = "Integer endpoints with scaling roundoff"
 EXPLAINED = "Originally flagged nonbinary and explained by integer scaling"
 CORROBORATED = "Of the explained files, count and volume match the summary"
 MATCHED = "Scaled files with foreground count and volume matching the summary"
-
-
-def endpoint_count(img):
-    """Recognize the precise integer representation of a saved floating 0/1 array.
-
-    No intensity threshold or rounding. Every stored code must be a dtype endpoint.
-    Reject constant images, intermediate codes and arbitrary two-level encodings.
-    """
-    proxy = img.dataobj
-    dtype = img.get_data_dtype()
-    if dtype.kind not in "ui" or dtype.itemsize > 2:
-        return None
-    limits = np.iinfo(dtype)
-    low, high = int(limits.min), int(limits.max)
-    slope = float(np.float32(1.0 / (high - low)))
-    intercept = float(np.float32(-low / (high - low)))
-    if (proxy.slope, proxy.inter) != (slope, intercept) or low * slope + intercept != 0:
-        return None
-    if not 0 < abs(high * slope + intercept - 1) <= np.finfo(np.float32).eps:
-        return None
-    raw = proxy.get_unscaled()
-    if not ((raw == low) | (raw == high)).all():
-        return None
-    count = int(np.count_nonzero(raw == high))
-    return count if 0 < count < raw.size else None
 
 
 def mask_checks(row, fingerprints):

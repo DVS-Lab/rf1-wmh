@@ -59,6 +59,19 @@ FLAGS = frozenset(
         "unverified_container",
         "unverified_threshold",
         "image_check_failed",
+        "mask_qform_sform_conflict",
+        "flair_qform_sform_conflict",
+        "t1w_qform_sform_conflict",
+        "invalid_affine_or_voxel_size",
+        "grid_mismatch",
+        "nonbinary",
+        "map_numbers_only",
+        "map_match_same_collection",
+        "map_match_other_collection",
+        "map_matches_multiple_visits",
+        "possible_cross_visit_t1",
+        "fs_orig_compared",
+        "fs_orig_exact_match",
         "count_mismatch",
         "volume_mismatch",
         "fsl_disagreement",
@@ -129,13 +142,14 @@ def tables(st, visits, status):
             if reason not in FAILURES or bool(record) != q["source_verified"]:
                 raise ValueError("Unexpected technical QC state")
             out[k] = numeric(v[k]) if record else None
+            flags = q["technical_reason"].split("|") + q.get("recovery_evidence", "").split("|")
             row = dict(
                 subject=sub,
                 session=ses,
                 measure=k,
                 visual_qc="unreviewed",
                 first_failure=reason,
-                technical_flags="|".join(sorted(FLAGS.intersection(q["technical_reason"].split("|")))),
+                technical_flags="|".join(sorted(FLAGS.intersection(flags))),
                 acquisition_available=bool(q["acquisition_available"]),
                 processed=bool(q["processed"]),
                 numeric=bool(q["numeric"]),
@@ -188,6 +202,7 @@ def readme(public, counts, revision):
         "",
         "- visits.tsv retains observed BIDS visits with a T1w or FLAIR scan. Volumes are raw mm³. Blank means unavailable or unresolved. A verified zero is retained.",
         "- qc.tsv gives technical stages for each measure. Numeric includes audit-only extractions. Technical flags are selected diagnostic codes. Only source-verified values enter visits.tsv. Source groups are meaningful only within one visit. Version triples omit build details.",
+        "- Technical flags include recovery leads. A map match means equal voxel count, compatible volume and matching grid against a summary from the same or another collection. An exact FreeSurfer original match means equal voxel values on a matching grid. Neither establishes complete input history. See the runbook for details.",
         "- coverage.tsv summarizes visit-level stages, first failures and observed values. Visual review has not been inferred.",
         "- agreement.tsv and the difference plot compare identical FLAIR acquisitions. Differences are B minus A. Mask contrasts also require the same version. Repeated visits are dependent.",
         "- Scan counts describe available acquisitions. These tables do not establish study overlap or clinical validity.",

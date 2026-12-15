@@ -72,6 +72,39 @@ rerun. If publication is blocked, do not copy private audit files into Git.
 | 3 | Private run finished with incomplete coverage or review needs. You may publish if the run printed a ready preview. |
 | 2 | Setup, execution or publication stopped. See the error and, for failed runs, the private `.pending-*/diagnostic.log`. |
 
+## Recover existing results
+
+To recheck the masks and look for archived evidence, use the regular audit
+at the top of this page. It reads existing images and creates a new private
+run. The separate `diagnose` command summarizes a previous run and leaves its
+measurements unchanged. Keep the old inputs and the previous private run.
+
+DeepWMH accepts exact 0/1 values. The [Linux2 encoding check](https://github.com/DVS-Lab/rf1-wmh/blob/afc0cc793aaedbd620d1e997b87917f485708281/results/structural/diagnostics.md)
+also identified a specific 8-bit representation of binary masks. The audit
+requires both stored codes 0 and 255, no other codes, zero intercept and
+the exact float32 representation of 1/255 as the slope. It counts raw 255s,
+then checks a separate scaled read. `wmh_candidates.tsv` records the encoding
+and original scaled range. Source, grid, header, reported counts and volumes,
+and optional FSL checks still apply. Never round or clip a probability map.
+
+The public `qc.tsv` includes the following selected `technical_flags`. Use
+`source_verified` for technical status. A match is a lead for review only.
+Flags can coexist if several files were compared at the same visit.
+
+| Flag | Interpretation and next check |
+|---|---|
+| `mask_qform_sform_conflict`, `flair_qform_sform_conflict`, `t1w_qform_sform_conflict` | A mask or an available scan at the visit has inconsistent spatial transforms. Check original geometry, processing history and alignment. No automatic header repair. |
+| `map_match_same_collection`, `map_match_other_collection` | An unassigned TrUE-Net map agrees with a session summary by count and volume and with a FLAIR grid. The summary may come from another output directory. Check the run log, actual input pair and mask operation. |
+| `map_numbers_only`, `map_matches_multiple_visits` | At least one numerical match lacks a matching grid, or a file fits several sessions. See private `map_checks.tsv` for each comparison. |
+| `possible_cross_visit_t1` | The historical preprocessing script has an earlier T1 fallback. Confirm actual use from the log. |
+| `fs_orig_compared`, `fs_orig_exact_match` | For an unresolved FreeSurfer reconstruction, an imported `mri/orig/NNN.mgz` was compared to a T1 at this visit. An exact match requires the same grid and identical voxels after axis permutations and flips only. See `orig_comparison` in private `sources.tsv`. Check all inputs, build and possible reuse. Preprocessing can prevent equality. |
+| `lut_unverified` | Check the FreeSurfer label table for the reconstruction. Pass its local file via `--lut` if needed. |
+
+Retain unresolved cases for review. No match can also mean the relevant
+archive, input or grid evidence is unavailable. Do not rerun a historical
+batch wrapper to diagnose missing data. Older scripts can reuse the same
+output path across visits or replace a session summary.
+
 ## Diagnose an already published run
 
 On Linux2, use the same account and `RF1_STRUCTURAL_OUT` setting as the original run.
@@ -206,11 +239,11 @@ position, nearest ID, filename order, lesion burden or agreement.
 - A TrUE-Net table can establish the reported session. A surviving prediction
   needs independent provenance. Without it, expect `summary_only` rows and
   separate unassigned maps. `map_checks.tsv` compares counts, volumes, geometry
-  and masking under possible sessions without resolving identity. Recover archived
+  and masking against session records across collections without resolving identity. Recover archived
   evidence if available. No map may supply two visits. Cross-visit T1 use affects
   only the dependent estimates. Historical summaries with unknown units stay separate.
 - Verify scaled finite 3D images in mm, valid affine, orientation, zooms and coded
-  qform/sform agreement (absolute matrix tolerance 0.001). Count binary label 1 or
+  qform/sform agreement (absolute matrix tolerance 0.001). Count verified foreground labels or
   established probabilities strictly above 0.5. For masked maps verify `-mas`
   voxelwise against the matching unmasked probability and binary WM mask.
   Multiply by the absolute spatial determinant and compare the header product.
@@ -283,15 +316,21 @@ Tests generate temporary fabricated records, NIfTI images, FreeSurfer volumes,
 surfaces, headers and logs. The real FSL boundary test skips when FSL is absent.
 
 Local development results on macOS with Python 3.12.14 and FSL 6.0.7.19
-were 57 passed, zero skipped in 63.594 seconds. The synthetic complete run
+were 62 passed, zero skipped in 107.180 seconds. The synthetic complete run
 without FSL returned 0. Two partial runs returned 3 with identical sorted
 TSV and CSV contents. Inaccessible and unsafe output checks returned 2.
 The FSL check excluded exactly 0.5 and counted two qualifying voxels as
 6 mm³ on the anisotropic test grid. Synthetic FLAIR, T1 and agreement
-panels were inspected for labels and alignment. The optional diagnostic
-reproduced the exact-equality failure on synthetic 8-bit and 16-bit scaled
-masks while leaving the original image checks unchanged. It distinguished
-an intermediate voxel code and classified simulated header offsets.
+panels were inspected for labels and alignment. The encoding tests recovered
+the synthetic 8-bit example and held 16-bit scaled examples, intermediate
+codes and conflicting transforms. Separate tests cover archived predictions,
+ambiguous visits, shifted and flipped FreeSurfer originals, and verification
+holds even when a numerical match exists.
+
+A separate shell test started from the earlier workflow and fabricated
+scaled files. The revised audit recovered 6 mm³ for the eligible mask,
+kept the geometry conflict on hold and preserved the previous private run.
+The test checked both sets of publication commands against a local Git remote.
 
 Publication tests use disposable local Git remotes. They verify that the audit
 pushes only its seven preview files and that the separate diagnostic pushes

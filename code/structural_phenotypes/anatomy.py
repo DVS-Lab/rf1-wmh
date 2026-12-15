@@ -7,6 +7,10 @@ import os
 from pathlib import Path
 import re
 
+import nibabel as nib
+import numpy as np
+
+from .images import load, same_grid
 from .core import HIP, ENT, number, join, uid, label, IMAGE_ERRORS
 
 LABELS = {"Left-Hippocampus": 17, "Right-Hippocampus": 53}
@@ -221,6 +225,37 @@ def context_paths(st, sub):
     yield from sorted((st.sra / "logs/runs").glob("*fmriprep-" + sub + ".log"))
 
 
+def compare_original(st, row, original):
+    """Record raw T1 candidates for review without assigning a reconstruction.
+
+    Canonical orientation only permutes/flips array indices. No interpolation,
+    spatial fitting, intensity adjustment or approximate voxel comparisons.
+    """
+    try:
+        ref = nib.as_closest_canonical(nib.load(original))
+        if len(ref.shape) != 3:
+            raise ValueError("orig_not_3d")
+        voxels = np.asarray(ref.dataobj)
+        if not np.isfinite(voxels).all() or voxels.min() == voxels.max():
+            raise ValueError("invalid_orig_intensities")
+    except Exception as exc:
+        st.issue("unreadable_orig", original, exc)
+        return
+    for a in st.acq.values():
+        if a["subject"] != row["subject"] or a["modality"] != "T1w" or a["flags"]:
+            continue
+        try:
+            raw = nib.as_closest_canonical(load(a["path"]))
+            same_grid(ref, raw)
+            state = "equal" if np.array_equal(voxels, np.asarray(raw.dataobj)) else "different_values"
+        except Exception as exc:
+            if str(exc) != "grid_mismatch":
+                st.issue("orig_comparison_failed", a["path"], exc)
+                continue
+            state = "different_grid"
+        st.link(row["estimate_id"], "orig_comparison", original, a, state)
+
+
 def reconstruction(st, folder, sub):
     rid = uid("fs", folder.relative_to(st.sra))
     scripts = folder / "scripts"
@@ -360,6 +395,9 @@ def reconstruction(st, folder, sub):
     else:
         kind = "single_visit"
     row["classification"] = kind
+    if kind == "unresolved":
+        for p in sorted(orig):
+            compare_original(st, row, p)
     if rec and rec.get("session") and (len(visits) != 1 or label(rec["session"], "ses") not in visits):
         flags.append("record_session_conflict")
     if kind in ("single_visit", "within_visit_composite", "reused"):
