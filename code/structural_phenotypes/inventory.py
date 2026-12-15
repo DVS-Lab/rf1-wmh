@@ -12,12 +12,19 @@ from .core import label, entities, uid, number, join, sidecar, IMAGE_ERRORS
 from .images import load, geometry
 
 
+def source_exclusions(root):
+    """Same authority and naming convention as upstream code/participants.py."""
+    return {
+        label(p.name[10:])
+        for p in Path(root).iterdir()
+        if re.fullmatch(r"Smith-SRA-[0-9]{5}", p.name) and p.is_dir()
+    }
+
+
 def governance(st):
     root = Path(st.cfg["exclusions_root"])
     try:
-        for p in root.iterdir():
-            if p.is_dir() and re.fullmatch(r"Smith-SRA-\d{5}", p.name):
-                st.excluded.add(label(p.name[10:]))
+        st.excluded.update(source_exclusions(root))
         st.manifest["source_policy"] = "directories checked"
     except OSError as exc:
         st.issue("source_policy_unverified", root, exc)

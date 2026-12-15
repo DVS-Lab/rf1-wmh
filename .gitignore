@@ -152,3 +152,18 @@ derivatives/wmh-correlations/
 derivatives/truenet-preprocess
 derivatives/truenet-evaluate/sub-*
 *.asv
+
+# Structural runs stay outside the checkout. Only seven generated files belong in Git.
+structural-v1-*/
+.pending-*/
+structural-ready.json
+/results/structural/*
+!/results/structural/README.md
+!/results/structural/visits.tsv
+!/results/structural/qc.tsv
+!/results/structural/coverage.tsv
+!/results/structural/agreement.tsv
+!/results/structural/figures/
+/results/structural/figures/*
+!/results/structural/figures/distributions.png
+!/results/structural/figures/difference_all.png

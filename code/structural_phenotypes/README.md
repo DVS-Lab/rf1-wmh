@@ -1,63 +1,93 @@
 # RF1 structural phenotypes
 
-## Linux2 runbook
+## Linux2 in two commands
+
+Use `tmux new-session -A -s rf1-structural` to start or reattach to the job.
+Detach with **Ctrl-b**, release both keys, then **d**. Inside the session run
 
 ```bash
 cd /ZPOOL/data/projects/rf1-wmh
 git status --short --branch
 git pull --ff-only origin main
 git rev-parse HEAD
-umask 077
-OUT="$HOME/.local/share/rf1-structural"
-python3 -m venv "$HOME/.venvs/rf1-structural"
-source "$HOME/.venvs/rf1-structural/bin/activate"
-python -m pip install -r code/structural_phenotypes/requirements.txt
-python -B code/structural_phenotypes preflight --output-root "$OUT"
-python -B code/structural_phenotypes run --output-root "$OUT"
+bash code/run_structural.sh
 ```
 
-Check the status line **before pulling**. Stop if this is a different branch,
-there are conflicting edits, or a fast-forward fails. Inspect `git remote -v`,
-`git status`, `git diff`, `git diff --cached` and
-`git log --oneline --left-right HEAD...origin/main` after `git fetch origin main`.
-Preserve edits and coordinate integration before continuing. No resets or forced updates.
+Check the status line before pulling. If the branch differs, edits conflict or a
+fast-forward fails, preserve your work. Inspect `git remote -v`, `git status`,
+`git diff`, `git diff --cached` and, after `git fetch origin main`,
+`git log --oneline --left-right HEAD...origin/main`. Resolve the discrepancy
+before continuing. No resets or forced updates.
 
-Use a Python 3.10–3.13 interpreter for the venv. If needed, substitute e.g.
-`python3.12` for `python3`. Install from an approved wheelhouse if offline.
-The only required Python packages are pinned in [requirements.txt](requirements.txt).
-Use a private filesystem with sufficient space. The program creates OUT with mode
-0700 or checks its ownership and permissions. An existing shared folder is rejected.
-Do not put it in either project, a data tree or a Git checkout. No inputs are modified.
-`-B` suppresses Python bytecode files. The single entry point runs serially, with
-numerical thread limits and headless Matplotlib. It never launches a model, a
-container or either batch wrapper. Those wrappers can reset historical summaries.
+The wrapper provisions or reuses `$HOME/.venvs/rf1-structural`, checks the three
+[pinned packages](requirements.txt), checks the mounts and runs serially with headless
+figures. No containers or segmentation jobs are started. The first run needs access
+to Python packages or an approved wheelhouse. Use `bash code/run_structural.sh preflight`
+for just the setup checks without opening images.
 
-The preflight checks dependencies, mounts, settings, access, recognized layouts,
-disk space and write access without opening image data. Confirm the roots and
-review missing components. Run the last command after preflight succeeds.
-The run prints the new `$OUT/structural-v1-<UTC>-<random>/` directory and the exact
-path to **`paste_back.txt`**. Review that short aggregate before pasting it back.
-It suppresses counts below ten, including zero, and contains no participant rows,
-identifiers, dates, paths, subgroup breakdowns or error text. Keep everything else
-private, including `report.md`, the manifest, images, viewer commands and logs.
-No uploads or automatic linkage occur.
+The run prints a private directory under `$HOME/.local/share/rf1-structural`
+and, when ready, a **private preview** in that run's `github/` directory. Check
+the preview's README and TSVs. Confirm these RF1 IDs and data are intended for
+public release now. The run itself never publishes data.
+
+**Publish the prepared preview** with a separate command in the same checkout
+
+```bash
+bash code/run_structural.sh publish
+```
+
+This commits and pushes directly to **public** `DVS-Lab/rf1-wmh` main.
+The publisher verifies the remote commit and prints its SHA. Send the SHA back
+for review. Future runs replace the seven managed files under `results/structural/`.
+Previous public versions remain in Git history. No broad staging commands are needed.
+
+| Public file | What it contains |
+|---|---|
+| `visits.tsv` | RF1 BIDS subject and session, scan counts, traceable left, right, bilateral and eTIV volumes and five separate WMH candidates. The PI selection field remains empty. |
+| `qc.tsv` | Per-measure technical stages, first failure, selected technical flags, visual review status, within-visit source groups, available version triples and verified WMH voxel counts and voxel volumes. |
+| `coverage.tsv` and `agreement.tsv` | Recomputed for the exported visits only. Pairwise comparisons require the same FLAIR. |
+| `README.md` | Workflow revision, interpretation and unique-person and same-visit coverage. |
+| `figures/distributions.png` and `figures/difference_all.png` | Plots of the exported measures. No image overlays. |
+
+The public subset uses observed BIDS visits with a T1w or FLAIR acquisition,
+`sub-` plus five digits and `ses-` plus two digits. Preserve leading zeros. Omit
+source-excluded and colliding identities, and manifest-only visits. Unresolved
+measurements stay blank. A verified zero stays zero. Protocol strings, scanner
+serials, ages, identifying dates, paths, original filenames, logs, private reasons,
+reviewer information, linkage and images never enter the public schema.
+The complete private audit includes additional records so its denominators can differ.
+Each release checks the authoritative source exclusions again. If they cannot be
+read, or a previewed person is now excluded, publication stops.
+
+The publisher validates the selected run, exact preview hashes, branch, origin,
+remote tip, workflow revision and result paths. It checks committed files against
+the preview before pushing. Unrelated local edits stay local. If a push is interrupted,
+repeat the publish command. If main moved, inspect and fast-forward safely, then
+rerun. If publication is blocked, do not copy private audit files into Git.
+`paste_back.txt` is still available for reviewed aggregate feedback.
 
 | Exit | Meaning |
 |---|---|
-| 0 | Preflight succeeded, or the full run finished with complete technical coverage for inventoried visits. Human review remains pending. |
-| 3 | Run finished and published reports with incomplete coverage, access gaps, technical holds or manual viewing needs. Inspect the results before any rerun. |
-| 2 | Setup or execution failed. Check the error and any private `.pending-*/diagnostic.log`. Never interpret a failed run as zero participants. |
-
-The full run writes under a fresh hidden directory and renames it only on completion.
-No previous run is updated. Use the private README to repeat a run. Compare inputs,
-builds, local edits and SHA-256 fingerprints in `run_manifest.json` first.
+| 0 | Successful preflight or publication, or complete technical run. Human review remains pending. |
+| 3 | Private run finished with incomplete coverage or review needs. You may publish if the run printed a ready preview. |
+| 2 | Setup, execution or publication stopped. See the error and, for failed runs, the private `.pending-*/diagnostic.log`. |
 
 ## Configuration and evidence
 
-Defaults are in [example.json](example.json). Supply a private JSON file via
-`--config /absolute/path/config.json` to either command. CLI overrides are
-`--sra-root`, `--wmh-root`, `--exclusions-root`, `--lut`, `--evidence` and required
-`--output-root`. No participant list, assessment, crosswalk or age restriction is needed.
+Defaults are in [example.json](example.json). Pass `--config /absolute/path/config.json`
+or `--sra-root`, `--wmh-root`, `--exclusions-root`, `--lut` and `--evidence` overrides
+to the run or preflight. The publisher reuses the run's configuration.
+Set `RF1_STRUCTURAL_OUT` in the shell before both commands to select another
+private output root (owned by you, mode 0700, outside Git and both data trees).
+Set `RF1_STRUCTURAL_PYTHON` to a Python 3.10–3.13 interpreter with venv support or
+`RF1_STRUCTURAL_VENV` to another dedicated environment. No participant list,
+assessment, crosswalk or age restriction is required.
+
+For a private audit without a publication preview, the underlying entry point is
+`python -B code/structural_phenotypes run --output-root "$OUT"` from an environment
+with the pinned dependencies. Each run writes a fresh directory and renames it on
+completion. Use the private README and input fingerprints to reproduce a run.
+All filenames below refer to **private** outputs unless explicitly marked public.
 
 - The upstream BIDS project is read-only. Inventory participants, BIDS directories,
   sessions, scans, T1w and FLAIR files, existing manifests and derivative-only records.
@@ -193,13 +223,18 @@ Tests generate temporary fabricated records, NIfTI images, FreeSurfer volumes,
 surfaces, headers and logs. The real FSL boundary test skips when FSL is absent.
 
 Local development results on macOS with Python 3.12.14 and FSL 6.0.7.19
-were 37 passed, zero skipped in 33.163 seconds. The synthetic complete run
+were 50 passed, zero skipped in 99.346 seconds. The synthetic complete run
 without FSL returned 0. Two partial runs returned 3 with identical sorted
 TSV and CSV contents. Inaccessible and unsafe output checks returned 2.
 The FSL check excluded exactly 0.5 and counted two qualifying voxels as
 6 mm³ on the anisotropic test grid. Synthetic FLAIR, T1 and agreement
-panels were inspected for labels and alignment. No pre-existing automated
-test suite was present in the WMH checkout.
+panels were inspected for labels and alignment.
+
+Publication tests use disposable local Git remotes. They verify that only the
+seven preview files are published, retries leave the same commit in place and
+unrelated staged changes stay local. Other tests check exclusion changes,
+unexpected destinations, stale revisions, concurrent publication and altered
+preview files.
 
 Separately, read-only historical table checks matched the brief at the
 reported precision for both tracked session tables, including tied-rank

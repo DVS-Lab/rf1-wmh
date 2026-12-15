@@ -213,10 +213,12 @@ def project(st):
     return visits, statuses, audit
 
 
-def coverage(status):
+def coverage(status, *, overall_only=False):
     groups = defaultdict(list)
     for s in status:
         groups["all", "all", s["measure"]].append(s)
+        if overall_only:
+            continue
         for k in ("session", "protocol", "scanner", "resolution", "version", "age_band", "observed"):
             groups[k, str(s[k]), s["measure"]].append(s)
         groups[
@@ -265,7 +267,7 @@ def patterns(visits, status):
     return out
 
 
-def agreements(st, visits):
+def agreements(st, visits, *, overall_only=False):
     """Form only exact matched acquisitions. No ratios or inferential tests."""
     ages = [
         a["age_years"] for a in st.acq.values() if a["modality"] == "FLAIR" and a["age_years"] is not None
@@ -273,7 +275,8 @@ def agreements(st, visits):
     older = st.cfg["older_from"]
     if older is None and ages:
         older = float(np.quantile(ages, 2 / 3))
-    st.manifest["older_descriptive_from"] = older
+    if not overall_only:
+        st.manifest["older_descriptive_from"] = older
     results = []
     plots = []
     sessions = sorted({v["session"] for v in visits})
@@ -283,14 +286,18 @@ def agreements(st, visits):
             x, y = v["_chosen"].get(a), v["_chosen"].get(b)
             if x and y:
                 if x["acquisition_id"] != y["acquisition_id"]:
-                    st.issue("different_flair", x["estimate_id"], y["estimate_id"])
+                    if not overall_only:
+                        st.issue("different_flair", x["estimate_id"], y["estimate_id"])
                     continue
                 if a.split("_")[0] == b.split("_")[0] and x["version"] != y["version"]:
-                    st.issue("mask_version_mismatch", x["estimate_id"], y["estimate_id"])
+                    if not overall_only:
+                        st.issue("mask_version_mismatch", x["estimate_id"], y["estimate_id"])
                     continue
                 pairs.append(v)
         scopes = [("all", visits)] + [(s, [v for v in visits if v["session"] == s]) for s in sessions]
-        if older is not None:
+        if overall_only:
+            scopes = [("all", visits)]
+        elif older is not None:
             scopes += [
                 (
                     "older_" + s,
@@ -329,7 +336,7 @@ def agreements(st, visits):
             if matched:
                 rec["median_absolute_difference"] = float(np.median(np.abs(diff)))
                 plots.append((scope, a, b, means, diff))
-                if scope == "all":
+                if scope == "all" and not overall_only:
                     for i in np.flatnonzero(np.abs(diff) == max(np.abs(diff))):
                         if diff[i]:
                             matched[i].setdefault("_alerts", set()).add("largest_discrepancy")

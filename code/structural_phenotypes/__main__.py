@@ -1,4 +1,4 @@
-"""Run with python -B code/structural_phenotypes {preflight,run} --output-root ..."""
+"""Run with python -B code/structural_phenotypes {preflight,run,publish} --output-root ..."""
 
 from __future__ import annotations
 
@@ -39,7 +39,10 @@ def git(root, *args):
 
 def parse():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["preflight", "run"])
+    parser.add_argument("action", choices=["preflight", "run", "publish"])
+    parser.add_argument(
+        "--prepare-github", action="store_true", help="Build a private release preview during a run"
+    )
     parser.add_argument("--config", type=Path)
     parser.add_argument(
         "--output-root", required=True, type=Path, help="Private directory outside both repositories"
@@ -47,6 +50,8 @@ def parse():
     for key in ("sra_root", "wmh_root", "lut", "evidence", "exclusions_root"):
         parser.add_argument("--" + key.replace("_", "-"))
     args = parser.parse_args()
+    if args.prepare_github and args.action != "run":
+        parser.error("--prepare-github requires run")
     settings = json.loads(args.config.read_text()) if args.config else {}
     if not isinstance(settings, dict) or settings.keys() - DEFAULTS.keys():
         raise ValueError("Unknown configuration key")
@@ -180,6 +185,10 @@ def rule(script, ses):
 
 def evidence(st):
     manifest = st.manifest
+    from structural_phenotypes.publish import WORKFLOW
+
+    manifest["workflow_revision"] = git(HERE.parents[1], "log", "-1", "--format=%H", "--", *WORKFLOW)
+    manifest["workflow_edits"] = git(HERE.parents[1], "status", "--porcelain", "--", *WORKFLOW)
     manifest["repositories"] = {}
     for name, p in (("code", HERE.parents[1]), ("wmh", st.wmh), ("sra", st.sra)):
         manifest["repositories"][name] = {
@@ -188,6 +197,7 @@ def evidence(st):
         }
     for path in [
         *HERE.glob("*.py"),
+        HERE.parent / "run_structural.sh",
         HERE / "requirements.txt",
         HERE / "example.json",
         st.sra / "README.md",
@@ -242,8 +252,9 @@ def finish(st, code, final):
         f"""# Private RF1 structural audit v1
 
 Exit {code}. Output directory `{final}`. See report.md and review/CHECKLIST.md.
-Only paste_back.txt is designed for aggregate feedback. Review it before sharing.
-All other files, including the log, commands and reviewer key, are restricted.
+Review paste_back.txt for aggregate feedback. If a github/ preview is ready,
+only its seven generated files are intended for the public results commit.
+All other material, including the log, commands and reviewer key, is restricted.
 
 Python {sys.version.split()[0]} with {data['dependencies']}.
 Input revisions and edits are in run_manifest.json under repositories.
@@ -266,9 +277,25 @@ def main():
     try:
         args, cfg = parse()
         dest = private_output(args.output_root, cfg)
+        if args.action == "publish" or args.prepare_github:
+            import fcntl
+            from structural_phenotypes.publish import READY, mark_ready, publish
+
+            # Hold the lock through the run or push so concurrent shells cannot
+            # replace the selected preview. The process releases it on exit.
+            # Use a writable file for exclusive locking on network home directories.
+            lock = os.open(dest / ".structural.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise ValueError("Another run or publication is using this output directory.") from None
+            if args.action == "publish":
+                publish(HERE.parents[1], dest)
+                return 0
+            (dest / READY).unlink(missing_ok=True)
         env = setup(cfg, dest)
     except Exception as exc:
-        print("Setup failed.", exc, file=sys.stderr)
+        print("Command stopped.", exc, file=sys.stderr)
         return 2
     if args.action == "preflight":
         print(json.dumps(env, indent=2))
@@ -309,13 +336,22 @@ def main():
         if not st.people:
             raise ValueError("No inventory could be established. Check permissions and source layouts.")
         print("Preparing QC and reports", flush=True)
-        code = report(st)
+        code = report(st, prepare_github=args.prepare_github)
         finish(st, code, final)
         logging.info("Finished with exit %d", code)
         logging.shutdown()
         stage.rename(final)
         print("Private run:", final)
-        print("Aggregate only:", final / "paste_back.txt")
+        print("Private aggregate:", final / "paste_back.txt")
+        if "github" in st.manifest:
+            mark_ready(final)
+            print("Preview for public GitHub release:", final / "github")
+            print((final / "github/README.md").read_text().splitlines()[2])
+            print("After review, publish with: bash code/run_structural.sh publish")
+        elif args.prepare_github:
+            print("No GitHub preview:", st.manifest.get("preview_error", "see private log"))
+        if code == 3:
+            print("Completed with incomplete coverage. See the private report.md.")
         return code
     except Exception:
         logging.exception("Fatal run error")

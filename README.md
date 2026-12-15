@@ -12,8 +12,9 @@ The older brain-age/BAG workflow has been removed. That included the vendored
 and exploratory BAG analysis code. Those outputs were not trusted enough to keep
 as an active project path.
 
-For read-only structural MRI inventory, candidate volumes and private QC, see the
-[Linux2 structural phenotypes runbook](code/structural_phenotypes/README.md).
+Run `bash code/run_structural.sh` on Linux2 for the structural MRI audit and a
+private preview. The [structural runbook](code/structural_phenotypes/README.md)
+describes the separate publication step for public subject-level results.
 
 ## Repository Layout
 

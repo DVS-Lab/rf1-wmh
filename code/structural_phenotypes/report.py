@@ -1,5 +1,7 @@
 """Private technical report and a small allowlisted, disclosure-limited summary."""
 
+import logging
+
 from matplotlib import pyplot as plt
 import numpy as np
 
@@ -9,23 +11,31 @@ from .qc import coverage, project, patterns, agreements
 from .review import review, save
 
 
-def figures(st, plots, status):
-    dest = st.out / "figures"
+def figures(dest, plots, status):
     dest.mkdir()
     fig, axes = plt.subplots(3, 4, figsize=(14, 8), layout="constrained")
     for ax, k in zip(axes.flat, ENDPOINTS):
         vals = [r["value"] for r in status if r["measure"] == k and r["source_verified"]]
         ax.set_title(k.removesuffix("_mm3") + f"  (n={len(vals)})", fontsize=11)
-        if vals:
-            ax.hist(vals, bins=min(22, max(1, int(np.sqrt(len(vals))))), color="#216776")
+        if len(set(vals)) > 1:
+            ax.hist(vals, bins=min(22, max(3, int(np.sqrt(len(vals))))), color="#216776")
+            ax.ticklabel_format(axis="x", style="plain", useOffset=False)
+            ax.locator_params(axis="x", nbins=4)
+            ax.locator_params(axis="y", integer=True)
         else:
-            ax.text(0.5, 0.5, "No verified values", ha="center", transform=ax.transAxes)
+            caption = f"{vals[0]:,.2f} mm³" if vals else "No verified values"
+            ax.text(0.5, 0.5, caption, ha="center", color="#216776", transform=ax.transAxes)
             ax.set_xticks([])
             ax.set_yticks([])
         ax.tick_params(labelsize=8)
         ax.spines[["top", "right"]].set_visible(False)
     fig.suptitle("Traceable visit candidates   /   Raw volume (mm³) and number of visits", fontsize=15)
     save(fig, dest / "distributions.png")
+    if not plots:
+        fig, ax = plt.subplots(figsize=(8, 2), layout="constrained")
+        ax.axis("off")
+        ax.text(0.5, 0.5, "No verified WMH pairs on the same FLAIR acquisition", ha="center")
+        save(fig, dest / "difference_all.png")
     for scope in sorted({p[0] for p in plots}):
         data = [p for p in plots if p[0] == scope]
         ncols = min(2, len(data))
@@ -261,12 +271,12 @@ def summaries(st, visits, status, agreements, workload, exit_code):
     (st.out / "paste_back.txt").write_text("\n".join(lines) + "\n")
 
 
-def report(st):
+def report(st, *, prepare_github=False):
     acquisitions = export_inventory(st)
     visits, status, audit = project(st)
     counts = coverage(status)
     agreement, plots = agreements(st, visits)
-    figures(st, plots, status)
+    figures(st.out / "figures", plots, status)
     workload = review(st, visits, status)
     st.manifest.update(workload=workload, unknown=sorted(st.unknown))
     tables = {
@@ -326,6 +336,16 @@ def report(st):
         or any(not r["source_verified"] for r in status)
         or any(r["flags"] for r in st.lesions + st.anatomy)
     )
+    if prepare_github:
+        from .release import prepare
+
+        try:
+            prepare(st, visits, status)
+        except (OSError, ValueError) as exc:
+            # Retain the complete private audit even if release is unavailable.
+            logging.exception("Public preview unavailable")
+            st.manifest["preview_error"] = str(exc)
+            partial = True
     code = 3 if partial else 0
     summaries(st, visits, status, agreement, workload, code)
     return code
