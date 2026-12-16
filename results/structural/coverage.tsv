@@ -1,13 +1,13 @@
-scope	stratum	measure	people	visits	traceable_people	acquisition_available	processed	numeric	source_verified	reviewed	passed	pending	first_unknown_access	first_missing_acquisition	first_no_processed_output	first_no_numeric	first_unresolved	first_competing	first_pending_review	first_passed	n
-all	all	deepwmh_mm3	352	389	0	375	322	322	0	0	0	0	0	14	53	0	322	0	0	0	0
-all	all	entorhinal_bilat_mm3	352	389	0	387	0	0	0	0	0	0	0	2	387	0	0	0	0	0	0
-all	all	entorhinal_l_mm3	352	389	0	387	0	0	0	0	0	0	0	2	387	0	0	0	0	0	0
-all	all	entorhinal_r_mm3	352	389	0	387	0	0	0	0	0	0	0	2	387	0	0	0	0	0	0
-all	all	etiv_mm3	352	389	0	387	0	0	0	0	0	0	0	2	387	0	0	0	0	0	0
-all	all	hippo_bilat_mm3	352	389	0	387	0	0	0	0	0	0	0	2	387	0	0	0	0	0	0
-all	all	hippo_l_mm3	352	389	0	387	0	0	0	0	0	0	0	2	387	0	0	0	0	0	0
-all	all	hippo_r_mm3	352	389	0	387	0	0	0	0	0	0	0	2	387	0	0	0	0	0	0
-all	all	mwsc_mm3	352	389	0	375	0	319	0	0	0	0	0	14	375	0	0	0	0	0	0
-all	all	mwsc_wm_mm3	352	389	0	375	0	319	0	0	0	0	0	14	375	0	0	0	0	0	0
-all	all	ukbb_mm3	352	389	0	375	0	319	0	0	0	0	0	14	375	0	0	0	0	0	0
-all	all	ukbb_wm_mm3	352	389	0	375	0	319	0	0	0	0	0	14	375	0	0	0	0	0	0
+scope	stratum	measure	people	visits	traceable_people	acquisition_available	processed	numeric	source_verified	reviewed	passed	pending	first_unknown_access	first_missing_acquisition	first_no_processed_output	first_no_numeric	first_unresolved	first_competing	first_pending_review	first_passed	n	median	q1	q3	iqr	zeros
+all	all	deepwmh_mm3	352	389	295	375	322	322	315	0	0	315	0	14	53	0	7	0	315	0	315	813.116476108377	366.6778620100236	2380.636658763723	2013.9587967536995	0
+all	all	entorhinal_bilat_mm3	352	389	0	387	0	0	0	0	0	0	0	2	387	0	0	0	0	0	0					
+all	all	entorhinal_l_mm3	352	389	0	387	0	0	0	0	0	0	0	2	387	0	0	0	0	0	0					
+all	all	entorhinal_r_mm3	352	389	0	387	0	0	0	0	0	0	0	2	387	0	0	0	0	0	0					
+all	all	etiv_mm3	352	389	0	387	0	0	0	0	0	0	0	2	387	0	0	0	0	0	0					
+all	all	hippo_bilat_mm3	352	389	0	387	0	0	0	0	0	0	0	2	387	0	0	0	0	0	0					
+all	all	hippo_l_mm3	352	389	0	387	0	0	0	0	0	0	0	2	387	0	0	0	0	0	0					
+all	all	hippo_r_mm3	352	389	0	387	0	0	0	0	0	0	0	2	387	0	0	0	0	0	0					
+all	all	mwsc_mm3	352	389	0	375	0	319	0	0	0	0	0	14	375	0	0	0	0	0	0					
+all	all	mwsc_wm_mm3	352	389	0	375	0	319	0	0	0	0	0	14	375	0	0	0	0	0	0					
+all	all	ukbb_mm3	352	389	0	375	0	319	0	0	0	0	0	14	375	0	0	0	0	0	0					
+all	all	ukbb_wm_mm3	352	389	0	375	0	319	0	0	0	0	0	14	375	0	0	0	0	0	0					
