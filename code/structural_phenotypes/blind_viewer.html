@@ -1,0 +1,355 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blinded review · FLAIR</title>
+<style>
+:root {color-scheme:dark; --bg:#0e151c; --panel:#151f29; --line:#30404e; --dim:#adc0d0; --ink:#f3f7fa; --mint:#58e4c7}
+* {box-sizing:border-box}
+body {margin:0; background:var(--bg); color:var(--ink); font:14px/1.4 system-ui,sans-serif; font-variant-numeric:tabular-nums}
+button,select,input {font:inherit; color:inherit; border:1px solid var(--line); background:#1d2a36; border-radius:6px; padding:6px 10px; accent-color:var(--mint)}
+button, select, input[type=range] {cursor:pointer}
+button:hover:enabled,select:hover:enabled {background:#2c4052}
+:focus-visible {outline:2px solid var(--mint); outline-offset:2px}
+button:disabled,select:disabled {opacity:.45; cursor:default}
+button[aria-pressed=true],button.primary:enabled {color:#05251f; background:var(--mint); border-color:var(--mint); font-weight:650}
+button.primary:hover:enabled {background:#a2f5e3}
+[hidden]{display:none!important}
+header,footer,.row {display:flex; align-items:center; gap:8px; flex-wrap:wrap}
+header,footer {background:var(--panel); padding:11px 18px; gap:10px}
+header {border-bottom:1px solid var(--line)}
+footer {border-top:1px solid var(--line)}
+h1,h2,p {margin:0}
+h1 {font-size:17px; letter-spacing:-.3px; margin-right:15px}
+h1 span {color:var(--mint)}
+h2 {font-size:16px}
+.space {flex:1}
+.muted,small {color:var(--dim); font-size:13px}
+#reader {width:66px}
+progress {width:110px; accent-color:var(--mint)}
+main {display:grid; grid-template-columns:minmax(0,1fr) 310px; height:calc(100dvh - 116px); min-height:586px}
+#desk {padding:12px 16px; min-width:0; min-height:0; display:flex; flex-direction:column; gap:10px}
+#slice {flex:1; min-width:90px; padding:0}
+#where {min-width:105px}
+#panels {display:grid; grid-template-columns:repeat(3,1fr); grid-template-rows:repeat(2,1fr); gap:6px; min-height:360px; flex:1}
+#panels.pair {grid-template-columns:1fr 1fr; grid-template-rows:1fr}
+.panel {border-radius:6px; background:#000; position:relative; overflow:hidden; min-width:0; min-height:0; display:grid; place-items:center; border:1px solid #293746; padding:0}
+button.panel:hover:enabled {border-color:var(--mint); background:#000}
+.panel strong,.panel i {position:absolute; background:#0b151dd9; padding:3px 7px; border-radius:4px; color:#d5e1eb; font-style:normal}
+.panel strong {top:7px; left:7px; color:var(--mint); font-size:15px}
+.panel i {font:12px monospace; top:48%}
+.panel i:first-of-type {left:2px}
+.panel i:last-of-type {right:2px}
+.stack {position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); overflow:hidden; display:block}
+.stack img {position:absolute; inset:0 auto auto 0; width:100%; height:100%; pointer-events:none}
+.stack .outline {width:500%}
+.bare .outline {visibility:hidden}
+.loading .stack {visibility:hidden}
+aside {background:var(--panel); border-left:1px solid var(--line); padding:16px; overflow:auto; display:flex; flex-direction:column; gap:11px}
+fieldset {margin:0; padding:0; border:none; display:flex; flex-direction:column; gap:8px}
+.ballot {border-top:1px solid var(--line); padding-top:8px; display:grid; grid-template-columns:29px 1fr; gap:5px}
+.ballot b {color:var(--mint); padding-top:6px; font-size:16px}
+.ballot div {display:grid; grid-template-columns:1fr 1.2fr .7fr; gap:4px}
+.ballot button,.ballot select {padding:5px 4px; font-size:13px}
+.ballot select {grid-column:2}
+.ballot [data-v=fail][aria-pressed=true] {background:#ffaaa9; border-color:#ffaaa9; color:#401517}
+.ballot [data-v=uncertain][aria-pressed=true] {background:#f8d087; border-color:#f8d087; color:#392707}
+#message {flex:1; min-width:200px; color:var(--dim)}
+#message.warn {color:#ffd08a}
+#hint {font-size:12px; color:var(--dim)}
+@media (max-width:1050px) {
+  main {height:auto; grid-template-columns:1fr}
+  #panels {min-height:60vh}
+  aside {border:0}
+  fieldset {display:grid; grid-template-columns:repeat(auto-fit,minmax(255px,1fr)); column-gap:16px}
+}
+@media (max-width:620px) {
+  #panels {grid-template-columns:repeat(2,1fr); grid-template-rows:repeat(3,1fr)}
+  #desk {padding:8px}
+  header, footer {padding:10px}
+}
+</style>
+</head>
+<body>
+<header>
+  <h1><span>FLAIR</span> &nbsp;Blinded review</h1>
+  <button id="back" aria-label="Previous case">←</button>
+  <select id="cases" aria-label="Choose case"></select>
+  <button id="forward" aria-label="Next case">→</button>
+  <div class="space"></div>
+  <progress id="bar" value="0" aria-label="Completed ratings"></progress><span id="progress"></span>
+  <label>Reader <input id="reader" value="R1" maxlength="4" pattern="R[0-9]{1,3}" autocomplete="off" title="Use a code such as R1"></label>
+</header>
+<main>
+  <section id="desk" aria-label="Synchronized axial images">
+    <div class="row">
+      <strong id="where"></strong>
+      <button id="prev" aria-label="Previous slice">−</button>
+      <input id="slice" aria-label="Axial slice" type="range" min="1" step="1">
+      <button id="next" aria-label="Next slice">+</button>
+      <button id="contours" aria-pressed="true" title="Toggle all contours (C)">Contours</button>
+    </div>
+    <div id="panels" class="loading"></div>
+    <div class="row">
+      <span class="muted">Jump to</span>
+      <button id="peak" title="Largest combined region">Most marked</button>
+      <button id="diff" title="Largest area marked by some but not all panels">Most disagreement</button>
+      <button id="clear" title="Closest slice to the middle with no marks">No marks</button>
+      <div class="space"></div><button id="all" disabled>All panels</button>
+    </div>
+    <div id="hint">Scroll or use ← → for slices · Click a panel to enlarge it beside the original · C toggles contours · L is patient left</div>
+  </section>
+  <aside>
+    <h2>Rate each contour</h2>
+    <p class="muted">Check the full stack for missed bright lesions and spill into normal tissue. Rate each panel independently. Letters change between cases.</p>
+    <fieldset id="votes" aria-label="Ratings"></fieldset>
+    <p class="muted">Accept if usable. Choose uncertain for a second opinion, or fail for clear errors. Give the main reason for any concern.</p>
+    <button id="unrated">Next unfinished case →</button>
+  </aside>
+</main>
+<footer>
+  <div id="message" role="status">Save before closing. Keep files on Linux2.</div>
+  <input type="file" id="file" accept=".json" hidden>
+  <button id="resume">Resume</button>
+  <button id="save">Save progress</button>
+  <button id="finish" class="primary" disabled>Finish &amp; export</button>
+</footer>
+<script>
+"use strict";
+const packet = "__PACKET__";
+const cases = __PUBLIC_DATA__;
+const letters = [..."ABCDE"];
+const reasons = {misses:"Missed lesions", spill:"Spill / extra regions", both:"Both misses and spill",
+                 alignment:"Misalignment", image:"Image quality", other:"Other concern"};
+const $ = id => document.getElementById(id);
+const panels = $("panels"), votes = $("votes");
+const readerOK = v => /^R[0-9]{1,3}$/.test(v);
+const valid = v => !!v && (v.rating === "accept" ? v.reason === "none" :
+  ["uncertain","fail"].includes(v.rating) && Object.hasOwn(reasons, v.reason));
+let index = 0, z = 0, focus = "", revision = 0, ratings = {}, dirty = false, ready = false;
+function message(text, warn=false) {
+  $("message").textContent = text;
+  $("message").classList.toggle("warn",warn);
+}
+for (const [i,label] of ["FLAIR",...letters].entries()) {
+  const panel = document.createElement(i ? "button" : "div");
+  panel.className = "panel";
+  panel.dataset.label = label;
+  const sprite = i ? '<img alt="" class="outline" style="left:'+(-100*(i-1))+'%">' : "";
+  panel.innerHTML = '<span class="stack"><img alt="" class="base">'+sprite+'</span><strong>'+label+'</strong><i>L</i><i>R</i>';
+  if (i) {
+    panel.title = "Toggle enlarged view of " + label;
+    panel.onclick = () => layout(focus === label ? "" : label);
+  }
+  panels.append(panel);
+}
+function resize() {
+  for (const el of panels.children) {
+    if (el.hidden) continue;
+    const aspect = cases[index].aspect;
+    const width = Math.floor(Math.min(el.clientWidth, el.clientHeight*aspect));
+    Object.assign(el.firstChild.style, {width:width+"px",height:Math.round(width/aspect)+"px"});
+  }
+}
+function layout(label) {
+  focus = label;
+  panels.classList.toggle("pair",!!focus);
+  $("all").disabled = !focus;
+  for (const el of panels.children) el.hidden = !!focus && el.dataset.label !== "FLAIR" && el.dataset.label !== focus;
+  resize();
+}
+new ResizeObserver(resize).observe(panels);
+$("all").onclick = () => layout("");
+$("contours").onclick = () => $("contours").setAttribute("aria-pressed",!panels.classList.toggle("bare"));
+function preload(path) {
+  return new Promise((resolve,reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = reject;
+    img.src = path;
+  });
+}
+async function show(slice) {
+  const c = cases[index];
+  const request = ++revision;
+  z = Math.max(0,Math.min(c.n-1,slice));
+  $("where").textContent = "Slice "+(z+1)+" / "+c.n;
+  $("slice").value = z+1;
+  $("prev").disabled = !z;
+  $("next").disabled = z === c.n-1;
+  const path = c.id+"/"+z;
+  panels.classList.add("loading");
+  ready = false;
+  votes.disabled = true;
+  $("finish").disabled = true;
+  try {
+    const [base,overlay] = await Promise.all([preload(path+".png"),preload(path+"-o.png")]);
+    if (request !== revision) return;
+    if (base.naturalWidth*5 !== overlay.naturalWidth || base.naturalHeight !== overlay.naturalHeight) throw Error();
+    panels.querySelectorAll(".base").forEach(el => el.src = base.src);
+    panels.querySelectorAll(".outline").forEach(el => el.src = overlay.src);
+    panels.classList.remove("loading");
+    ready = true;
+    votes.disabled = false;
+    progress();
+  } catch {
+    if (request === revision) message("Slice unavailable. Check the local packet before continuing.",true);
+  }
+}
+$("slice").oninput = e => show(Number(e.target.value)-1);
+$("prev").onclick = () => show(z-1);
+$("next").onclick = () => show(z+1);
+panels.addEventListener("wheel", ev => {
+  if (ev.ctrlKey || !ev.deltaY) return;
+  ev.preventDefault();
+  show(z+Math.sign(ev.deltaY));
+}, {passive:false});
+document.addEventListener("keydown", ev => {
+  if (ev.metaKey || ev.altKey || ev.ctrlKey || ev.target.matches("input,select")) return;
+  if (ev.key === "Escape") layout("");
+  else if (["ArrowLeft","ArrowRight"].includes(ev.key)) show(z+(ev.key === "ArrowLeft" ? -1 : 1));
+  else if (ev.key.toLowerCase() === "c") $("contours").click();
+  else return;
+  ev.preventDefault();
+});
+function startCase(i) {
+  index = i;
+  const c = cases[i];
+  $("cases").value = i;
+  $("back").disabled = !i;
+  $("forward").disabled = i === cases.length-1;
+  $("slice").max = c.n;
+  for (const key of ["peak","diff","clear"]) {
+    $(key).disabled = c[key] === null;
+    $(key).onclick = () => show(c[key]);
+  }
+  layout("");
+  panels.classList.remove("bare");
+  $("contours").setAttribute("aria-pressed","true");
+  fill();
+  show(c.peak ?? Math.floor(c.n/2));
+}
+cases.forEach((c,i) => $("cases").add(new Option("",i)));
+$("cases").onchange = ev => startCase(Number(ev.target.value));
+$("back").onclick = () => startCase(index-1);
+$("forward").onclick = () => startCase(index+1);
+function count(c) {return letters.filter(k => valid(ratings[c.id]?.[k])).length;}
+$("unrated").onclick = () => {
+  for (let offset=1; offset<=cases.length; offset++) {
+    const i = (index+offset)%cases.length;
+    if (count(cases[i])<5) {startCase(i); break;}
+  }
+};
+function progress() {
+  let done = 0;
+  cases.forEach((c,i) => {
+    const n = count(c);
+    done += n;
+    $("cases").options[i].text = "Case "+(i+1)+" of "+cases.length+(n === 5 ? " ✓" : "");
+  });
+  const total = cases.length*5;
+  $("bar").max = total;
+  $("bar").value = done;
+  $("progress").textContent = done+" / "+total+" rated";
+  $("unrated").disabled = done === total;
+  $("finish").disabled = !ready || done !== total || !readerOK($("reader").value);
+}
+function changed() {
+  dirty = true;
+  message(readerOK($("reader").value) ? "Unsaved ratings. Save before closing." : "Use a reader code such as R1.",true);
+  progress();
+}
+$("reader").oninput = changed;
+function setVote(k,item) {
+  const id = cases[index].id;
+  (ratings[id] ??= {})[k] = item;
+  changed();
+  fill();
+}
+for (const k of letters) {
+  const box = document.createElement("div");
+  box.className = "ballot";
+  box.innerHTML = "<b>"+k+"</b><div></div>";
+  for (const value of ["accept","uncertain","fail"]) {
+    const btn = document.createElement("button");
+    btn.dataset.v = value;
+    btn.textContent = value[0].toUpperCase()+value.slice(1);
+    btn.setAttribute("aria-label",k+" "+value);
+    btn.onclick = () => {
+      const before = ratings[cases[index].id]?.[k];
+      if (before?.rating === value) return;
+      setVote(k,{rating:value,reason:value === "accept" ? "none" : (before?.reason === "none" ? "" : before?.reason || "")});
+    };
+    box.lastChild.append(btn);
+  }
+  const reason = document.createElement("select");
+  reason.setAttribute("aria-label",k+" reason");
+  reason.add(new Option("Select reason…",""));
+  for (const [code,text] of Object.entries(reasons)) reason.add(new Option(text,code));
+  reason.onchange = () => setVote(k,{rating:ratings[cases[index].id][k].rating,reason:reason.value});
+  box.append(reason);
+  votes.append(box);
+}
+function fill() {
+  letters.forEach((k,i) => {
+    const item = ratings[cases[index].id]?.[k], box = votes.children[i];
+    box.querySelectorAll("button").forEach(btn => btn.setAttribute("aria-pressed",btn.dataset.v === item?.rating));
+    const select = box.querySelector("select");
+    select.hidden = !item || item.rating === "accept";
+    select.value = select.hidden ? "" : item.reason;
+  });
+  progress();
+}
+function download(complete) {
+  const reviewer = $("reader").value;
+  if (!readerOK(reviewer)) return message("Use a reader code such as R1.", true);
+  if (complete && $("finish").disabled) return;
+  const now = new Date();
+  const date = new Date(now.getTime()-now.getTimezoneOffset()*60000).toISOString().slice(0,10);
+  const json = JSON.stringify({packet,reviewer,date,complete,ratings},null,2);
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([json],{type:"application/json"}));
+  link.download = (complete ? "ratings-" : "progress-")+packet+"-"+reviewer+".json";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href),10000);
+  dirty = false;
+  message("Check the JSON download on Linux2 before closing. Keep it private.");
+}
+$("save").onclick = () => download(false);
+$("finish").onclick = () => download(true);
+$("resume").onclick = () => $("file").click();
+$("file").onchange = async ev => {
+  const file = ev.target.files[0];
+  ev.target.value = "";
+  if (!file) return;
+  try {
+    const obj = JSON.parse(await file.text());
+    const record = v => v && typeof v === "object" && !Array.isArray(v);
+    if (obj.packet !== packet || typeof obj.reviewer !== "string" || !readerOK(obj.reviewer) || !record(obj.ratings)) throw Error();
+    for (const [id,items] of Object.entries(obj.ratings)) {
+      if (!cases.some(c => c.id === id) || !record(items)) throw Error();
+      for (const [k,item] of Object.entries(items)) {
+        if (!letters.includes(k) || !record(item) || Object.keys(item).length !== 2 ||
+            typeof item.rating !== "string" || typeof item.reason !== "string" ||
+            !(valid(item) || (["uncertain","fail"].includes(item.rating) && item.reason === ""))) throw Error();
+      }
+    }
+    if (dirty && !confirm("Replace unsaved ratings with this file?")) return;
+    ratings = obj.ratings;
+    $("reader").value = obj.reviewer;
+    dirty = false;
+    startCase(Math.max(0,cases.findIndex(c => count(c)<5)));
+    message("Ratings restored. Keep downloads on Linux2.");
+  } catch {
+    message("Could not open this file. Choose a ratings file from this packet.",true);
+  }
+};
+window.addEventListener("beforeunload", ev => {
+  if (dirty) {ev.preventDefault(); ev.returnValue = true;}
+});
+startCase(0);
+</script>
+</body>
+</html>

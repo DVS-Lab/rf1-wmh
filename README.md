@@ -19,6 +19,11 @@ After publishing, `bash code/run_structural.sh diagnose --publish` shares
 [aggregate diagnostic counts](code/structural_phenotypes/README.md#diagnose-an-already-published-run)
 from the completed audit.
 
+For a [blinded WMH comparison](code/structural_phenotypes/README.md#blinded-wmh-comparison-on-linux2),
+use `bash code/run_structural.sh blind --sublist "$list"` with a private ID list.
+The offline viewer, images, ratings and key stay on Linux2. Historical matches
+require the explicit `--include-provisional` option.
+
 ## Repository Layout
 
 ```text

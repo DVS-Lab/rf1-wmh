@@ -1,4 +1,4 @@
-"""Run with python -B code/structural_phenotypes {preflight,run,publish,diagnose,gaps} --output-root ..."""
+"""Run with python -B code/structural_phenotypes {preflight,run,publish,diagnose,gaps,blind,blind-score} --output-root ..."""
 
 from __future__ import annotations
 
@@ -39,7 +39,9 @@ def git(root, *args):
 
 def parse():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("action", choices=["preflight", "run", "publish", "diagnose", "gaps"])
+    parser.add_argument(
+        "action", choices=["preflight", "run", "publish", "diagnose", "gaps", "blind", "blind-score"]
+    )
     parser.add_argument(
         "--publish", action="store_true", help="Publish only the aggregate diagnostic report"
     )
@@ -63,7 +65,26 @@ def parse():
         "--execute", action="store_true", help="Run missing WMH jobs instead of previewing them"
     )
     parser.add_argument("--choose-t1", action="append", default=[], metavar="ID=BIDS_FILENAME")
+    parser.add_argument("--sublist", type=Path, help="Private list of five-digit IDs for baseline review")
+    parser.add_argument(
+        "--include-provisional",
+        action="store_true",
+        help="Allow unique historical matches for visual review only",
+    )
+    parser.add_argument(
+        "--count", type=int, help="Maximum baseline cases in the review packet (default 20)"
+    )
+    parser.add_argument(
+        "--ratings", type=Path, help="Complete blinded ratings JSON from the offline viewer"
+    )
     args = parser.parse_args()
+    if args.action == "blind":
+        if not args.sublist or (args.count is not None and args.count < 1):
+            parser.error("blind requires --sublist FILE and a positive count")
+    elif args.sublist or args.include_provisional or args.count is not None:
+        parser.error("--sublist, --include-provisional and --count require blind")
+    if bool(args.ratings) != (args.action == "blind-score"):
+        parser.error("--ratings FILE is required only with blind-score")
     if args.action == "gaps":
         if not args.session or not args.subjects:
             parser.error("gaps requires --session and --subjects")
@@ -300,7 +321,7 @@ def main():
     try:
         args, cfg = parse()
         dest = private_output(args.output_root, cfg)
-        if args.action in ("publish", "diagnose", "gaps") or args.prepare_github:
+        if args.action in ("publish", "diagnose", "gaps", "blind", "blind-score") or args.prepare_github:
             import fcntl
             from structural_phenotypes.publish import READY, diagnose, mark_ready, publish
 
@@ -312,6 +333,19 @@ def main():
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 raise ValueError("Another run or publication is using this output directory.") from None
+            if args.action in ("blind", "blind-score"):
+                for key in (
+                    "OMP_NUM_THREADS",
+                    "OPENBLAS_NUM_THREADS",
+                    "MKL_NUM_THREADS",
+                    "NUMEXPR_NUM_THREADS",
+                ):
+                    os.environ[key] = "1"
+                from structural_phenotypes.blind import build, score
+
+                if args.action == "blind-score":
+                    return score(dest, args.ratings)
+                return build(dest, args.sublist, args.include_provisional, args.count or 20)
             if args.action == "gaps":
                 from structural_phenotypes.gaps import run_gaps
 

@@ -72,6 +72,101 @@ rerun. If publication is blocked, do not copy private audit files into Git.
 | 3 | Private run finished with incomplete coverage or review needs. You may publish if the run printed a ready preview. |
 | 2 | Setup, execution or publication stopped. See the error and, for failed runs, the private `.pending-*/diagnostic.log`. |
 
+## Blinded WMH comparison on Linux2
+
+Start from the same private audit directory used for the structural preview.
+The default is `$HOME/.local/share/rf1-structural`. If you changed
+`RF1_STRUCTURAL_OUT`, set it to that same directory in the new shell. Keep the
+selection list outside Git. Use one five-digit ID per line, optionally prefixed
+with `sub-`. This command requires an explicit list and uses only `ses-01`.
+
+For a first pass with the historical predictions, set `list` to the absolute
+path of the private MRIQC list on Linux2 and run
+
+```bash
+cd /ZPOOL/data/projects/rf1-wmh
+git pull --ff-only origin main &&
+nice -n 10 bash code/run_structural.sh blind --sublist "$list" --include-provisional
+```
+
+Run this in a new tmux window with **Ctrl-b**, then **c**. MRIQC can keep
+running. The command reads existing images one case at a time, with one
+numerical thread. It starts no segmentation jobs and modifies no source
+images, audit decisions, preview or Git results. An existing ready preview is
+required. If it is missing, check the output root before repeating the structural
+audit. Exit 3 from that audit is usable when a ready preview was created.
+
+### What goes into the reader
+
+- Without `--include-provisional` all five masks must have verified sources.
+  Require a single usable baseline FLAIR and a verified DeepWMH result in either
+  mode. The other four contours are TrUE-Net MWSC and UKBB, each with and
+  without white matter masking, using probabilities strictly greater than 0.5.
+- The opt-in permits historical TrUE-Net maps only when the audit links the
+  count, volume and grid to a single visit and acquisition. Identical archived
+  predictions can occur in multiple folders. Different thresholded locations
+  at the same volume cause a hold. These comparisons remain **provisional**.
+  Agreement cannot prove the original FLAIR, T1 or masking history.
+- The builder checks current exclusions, input fingerprints, voxel counts,
+  volumes and native grids. When the audit only recorded FLAIR size and path,
+  it also checks modification time and affine and records the current hash.
+  It uses lossless axis permutations and flips to orient the display. There
+  is no registration, interpolation or header repair. The viewer shows
+  windowed grayscale slices with a common contrast setting per scan.
+- Default maximum is 20 cases. Use `--count 40` for up to 40 if a full review
+  is preferred. For a sample, reserve a quarter for cases with an empty mask
+  first and then the largest absolute between-method volume spread. Draw the
+  rest across low, middle and high thirds of the median of the three unmasked
+  volumes. Use the audit seed, balance protocols and give older scans the
+  audit's 3:1 weight where its age cutoff and the scan's age are known.
+  Failed image checks move to holds and the queue supplies replacements.
+  If the limit covers the pool, take all eligible cases. Each new packet has
+  fresh case order, case codes and independent A–E assignments per case.
+  Keep the same packet to resume or obtain a second reading.
+
+### Review and decode
+
+1. Open the printed `file:///.../reader/index.html` **in a browser running
+   on Linux2**. Use a Linux2 graphical session if connected over SSH.
+   There is no server or upload. Keep the entire folder on Linux2. The
+   original slices can contain identifying anatomy even with labels removed.
+   Leave `coordinator/` closed until all readers finish. The key is separated
+   by folder, accessible to the account owner. Keep readers away from the
+   original audit tables and named overlays.
+2. Use a reader code such as `R1`. Scroll through all slices or use the arrow
+   keys. Click a contour panel for a larger view beside the FLAIR. Press
+   **C** to hide or show contours. Patient left is on the left. The jump
+   buttons show the largest union, greatest disagreement and nearest central
+   slice without marks when available. Check unmarked slices too, including
+   the ventricular margins, deep white matter, motion and possible spill
+   into CSF or outside the brain. A blank contour can also reflect a miss.
+3. Rate each letter independently as **Accept**, **Uncertain** or **Fail**.
+   Select a reason for any concern. **Save progress** downloads a private JSON
+   checkpoint. Use **Resume** to load it. There is no automatic save. When
+   every letter has a complete rating, use **Finish & export**. Confirm the
+   download before closing. Keep JSON files in private Linux2 storage outside
+   Git. If a second reader is planned, use the same reader page with a fresh
+   session and a different code before decoding either review.
+4. After all readings are complete, supply the actual final JSON path for
+   each reader. For example, when one final R1 file is in Downloads, run
+
+```bash
+cd /ZPOOL/data/projects/rf1-wmh
+bash code/run_structural.sh blind-score --ratings "$HOME"/Downloads/ratings-*-R1.json
+```
+
+With multiple files, replace the glob with one exact filename. Decoding
+checks the packet ID, key, displayed files, current exclusions and all
+ratings. Each invocation writes a separate private folder under
+`coordinator/`. It contains the completed ratings, `decoded.tsv` with
+second-review flags for uncertain and failed ratings, and `summary.tsv` with
+counts by method, provenance and selection group. The coordinator can inspect
+`holds.tsv` for omissions. Never commit these files or the selection list.
+The enriched sample cannot estimate a cohort error rate. Use the review to
+examine the volume discrepancy, then adjudicate concerns before choosing a
+method. It does not validate a method, verify historical inputs, assign
+`wmh_global_mm3`, or change the structural release.
+
 ## Fill missing WMH jobs for selected visits
 
 Run from the project root on Linux2. Keep subject lists and review choices
@@ -365,7 +460,15 @@ Tests generate temporary fabricated records, NIfTI images, FreeSurfer volumes,
 surfaces, headers and logs. The real FSL boundary test skips when FSL is absent.
 
 Local development results on macOS with Python 3.12.14 and FSL 6.0.7.19
-were 67 passed, zero skipped in 68.048 seconds. The gap tests use simulated
+were 77 passed, zero skipped in 72.343 seconds. The ten blinded review tests
+cover both source modes, archived predictions, changed files, competing
+spatial matches, exclusions, reorientation, thresholding, sampling, incomplete
+ratings and key integrity. A separate offline Chrome test on two synthetic
+cases exercised linked scrolling, enlarged panels, save, resume and export
+with zero external requests. All ten mock ratings decoded and both concerns
+were flagged for second review.
+
+The gap tests use simulated
 external processing commands and cover retries, separate candidate T1w scans,
 reviewed selection, source changes and re-audit. The synthetic complete run
 without FSL returned 0. Two partial runs returned 3 with identical sorted
