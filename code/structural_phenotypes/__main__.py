@@ -1,4 +1,4 @@
-"""Run with python -B code/structural_phenotypes {preflight,run,publish,diagnose} --output-root ..."""
+"""Run with python -B code/structural_phenotypes {preflight,run,publish,diagnose,gaps} --output-root ..."""
 
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ def git(root, *args):
 
 def parse():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("action", choices=["preflight", "run", "publish", "diagnose"])
+    parser.add_argument("action", choices=["preflight", "run", "publish", "diagnose", "gaps"])
     parser.add_argument(
         "--publish", action="store_true", help="Publish only the aggregate diagnostic report"
     )
@@ -57,7 +57,18 @@ def parse():
     )
     for key in ("sra_root", "wmh_root", "lut", "evidence", "exclusions_root"):
         parser.add_argument("--" + key.replace("_", "-"))
+    parser.add_argument("--session", choices=["01", "02"])
+    parser.add_argument("--subjects", nargs="+", help="Explicit five-digit IDs for gaps only")
+    parser.add_argument(
+        "--execute", action="store_true", help="Run missing WMH jobs instead of previewing them"
+    )
+    parser.add_argument("--choose-t1", action="append", default=[], metavar="ID=BIDS_FILENAME")
     args = parser.parse_args()
+    if args.action == "gaps":
+        if not args.session or not args.subjects:
+            parser.error("gaps requires --session and --subjects")
+    elif args.session or args.subjects or args.execute or args.choose_t1:
+        parser.error("WMH job options are for gaps only")
     if args.inspect_masks and args.action != "diagnose":
         parser.error("--inspect-masks requires diagnose")
     if args.publish and args.action != "diagnose":
@@ -289,7 +300,7 @@ def main():
     try:
         args, cfg = parse()
         dest = private_output(args.output_root, cfg)
-        if args.action in ("publish", "diagnose") or args.prepare_github:
+        if args.action in ("publish", "diagnose", "gaps") or args.prepare_github:
             import fcntl
             from structural_phenotypes.publish import READY, diagnose, mark_ready, publish
 
@@ -301,6 +312,10 @@ def main():
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 raise ValueError("Another run or publication is using this output directory.") from None
+            if args.action == "gaps":
+                from structural_phenotypes.gaps import run_gaps
+
+                return run_gaps(args, cfg, dest)
             if args.action == "diagnose":
                 diagnose(HERE.parents[1], dest, push=args.publish, inspect_masks=args.inspect_masks)
                 return 0

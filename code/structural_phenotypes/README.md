@@ -72,6 +72,55 @@ rerun. If publication is blocked, do not copy private audit files into Git.
 | 3 | Private run finished with incomplete coverage or review needs. You may publish if the run printed a ready preview. |
 | 2 | Setup, execution or publication stopped. See the error and, for failed runs, the private `.pending-*/diagnostic.log`. |
 
+## Fill missing WMH jobs for selected visits
+
+Run from the project root on Linux2. Keep subject lists and review choices
+private. The IDs and filenames below are fictitious. Use the latest published
+audit and specify the intended session explicitly. Preview first.
+
+```bash
+bash code/run_structural.sh gaps --session 02 --subjects 00015 00017
+bash code/run_structural.sh gaps --session 02 --subjects 00015 00017 --execute
+```
+
+Activate the lab's TrUE-Net and FSL environment first. The runner needs
+`prepare_truenet_data`, `truenet`, `fslmaths`, `fslstats` and an identifiable
+TrUE-Net version from Conda, package metadata or `truenet --version`.
+Set `TRUENET_PRETRAINED_MODEL_PATH` if the weights are outside
+`$CONDA_PREFIX/data/truenet/models/`. DeepWMH uses the existing
+`deepwmh_all.sh` container, GPU and FSL setup.
+
+The runner checks source exclusions, the released visit's QC rows, the
+current BIDS images and existing predictions. It runs missing work serially.
+An unverified prediction or ambiguous input needs review. Use one valid
+FLAIR for DeepWMH. For TrUE-Net use the same FLAIR with each available valid
+T1w from that visit. Both MWSC and UKBB are evaluated with and without the
+WM mask. If a T1w is missing, inspect the printed counts of possible alternate
+files and HeuDiConv series in that session. A baseline T1w cannot substitute
+for a missing follow-up T1w.
+
+With multiple T1w scans, compare the structural images, alignment and MRIQC
+reports before selecting one. The private acquisition table also reads current
+T1w and FLAIR IQMs from `derivatives/mriqc-26.1.1` in the BIDS project.
+These metrics inform review and never exclude a scan automatically.
+Use the exact reviewed BIDS filename to attach a saved result, for example
+
+```bash
+bash code/run_structural.sh gaps --session 02 --subjects 00015 \
+  --choose-t1 00015=sub-00015_ses-02_run-1_T1w.nii.gz --execute
+```
+
+The runner verifies saved input and output hashes on reuse. Logs, cached
+predictions and selected derivatives stay under the ignored
+`derivatives/.wmh-fill/`, `derivatives/deepwmh-fill-*/` and
+`derivatives/truenet-evaluate-fill-*/` directories. Each new DeepWMH batch
+has its own summary. Existing batches are preserved. Execution returns 3 for
+pending review or missing inputs and 2 for errors. Check the summary and
+rerun the same command to resume eligible jobs. After processing, run
+`bash code/run_structural.sh` for a fresh audit, inspect the private preview
+and use the separate publication step above when ready. The gaps action
+never publishes or selects a global WMH method.
+
 ## Recover existing results
 
 To recheck the masks and look for archived evidence, use the regular audit
@@ -316,7 +365,9 @@ Tests generate temporary fabricated records, NIfTI images, FreeSurfer volumes,
 surfaces, headers and logs. The real FSL boundary test skips when FSL is absent.
 
 Local development results on macOS with Python 3.12.14 and FSL 6.0.7.19
-were 62 passed, zero skipped in 107.180 seconds. The synthetic complete run
+were 67 passed, zero skipped in 68.048 seconds. The gap tests use simulated
+external processing commands and cover retries, separate candidate T1w scans,
+reviewed selection, source changes and re-audit. The synthetic complete run
 without FSL returned 0. Two partial runs returned 3 with identical sorted
 TSV and CSV contents. Inaccessible and unsafe output checks returned 2.
 The FSL check excluded exactly 0.5 and counted two qualifying voxels as

@@ -148,6 +148,9 @@ derivatives/*.nii
 derivatives/**/*.jpg
 derivatives/**/*.gif
 derivatives/deepwmh
+/derivatives/deepwmh-fill-*/
+/derivatives/truenet-evaluate-fill-*/
+/derivatives/.wmh-fill/
 derivatives/wmh-correlations/
 derivatives/truenet-preprocess
 derivatives/truenet-evaluate/sub-*

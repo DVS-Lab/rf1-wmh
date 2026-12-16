@@ -104,10 +104,37 @@ def read_scan(st, path, sub, ses, modality):
         flags.append("sidecar_subject_conflict")
     if md.get("Session") and md["Session"] not in (ses, ses[4:]):
         flags.append("sidecar_session_conflict")
-    quality = st.sra / "derivatives/mriqc" / sidecar(path).relative_to(st.bids)
+    # Never mix anatomical IQMs across MRIQC versions. The original RF1
+    # MRIQC tree used BOLD only. Keep all metrics private and review-only.
+    quality = st.sra / "derivatives/mriqc-26.1.1" / sidecar(path).relative_to(st.bids)
     iqms = st.json(quality)
+    row["mriqc_status"] = "missing"
     if iqms:
-        row.update({k: iqms.get(k) for k in ("cnr", "efc", "fber", "snr_total", "cjv")})
+        row["mriqc_status"] = "check_version_modality_or_freshness"
+        if (
+            iqms.get("mriqc_version") == "26.1.1"
+            and iqms.get("modality") == modality
+            and path.is_file()
+            and quality.stat().st_mtime_ns >= path.stat().st_mtime_ns
+        ):
+            row.update(mriqc_version="26.1.1", mriqc_status="unreviewed")
+            row.update(
+                {
+                    k: iqms.get(k)
+                    for k in (
+                        "cnr",
+                        "efc",
+                        "fber",
+                        "snr_total",
+                        "cjv",
+                        "qi_1",
+                        "qi_2",
+                        "inu_range",
+                        "wm2max",
+                        "fwhm_avg",
+                    )
+                }
+            )
     row.update(
         protocol=str(md.get("ProtocolName") or md.get("SeriesDescription") or e.get("acq", "")),
         scanner=join(

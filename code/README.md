@@ -4,6 +4,9 @@ This directory contains the active WMH processing scripts and the small subject
 lists/tables they use. The current active segmentation workflows are DeepWMH and
 TrUE-Net. Brain-age/BAG scripts have been removed from the repository.
 
+For a scoped backfill, follow [the missing WMH jobs runbook](structural_phenotypes/README.md#fill-missing-wmh-jobs-for-selected-visits).
+It preserves the earlier batch outputs and requires same-session anatomy for TrUE-Net.
+
 ## DeepWMH Scripts
 
 | File | Purpose |
