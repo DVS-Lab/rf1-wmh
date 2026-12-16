@@ -160,7 +160,10 @@ derivatives/truenet-evaluate/sub-*
 structural-v1-*/
 .pending-*/
 structural-ready.json
-# Blinded packets, keys and browser exports are private on the analysis host.
+# Blinded packets, private reader exports, keys and browser downloads.
+rf1-reader-*/
+rf1-reader-*.zip
+RF1-review.*/
 blind-*/
 .building-*/
 ratings-????????????????????????-R*.json

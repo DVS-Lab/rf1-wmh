@@ -1,4 +1,4 @@
-"""Run with python -B code/structural_phenotypes {preflight,run,publish,diagnose,gaps,blind,blind-score} --output-root ..."""
+"""Run with python -B code/structural_phenotypes {preflight,run,publish,diagnose,gaps,blind,blind-pack,blind-score} --output-root ..."""
 
 from __future__ import annotations
 
@@ -40,7 +40,8 @@ def git(root, *args):
 def parse():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument(
-        "action", choices=["preflight", "run", "publish", "diagnose", "gaps", "blind", "blind-score"]
+        "action",
+        choices=["preflight", "run", "publish", "diagnose", "gaps", "blind", "blind-pack", "blind-score"],
     )
     parser.add_argument(
         "--publish", action="store_true", help="Publish only the aggregate diagnostic report"
@@ -74,8 +75,12 @@ def parse():
     parser.add_argument(
         "--count", type=int, help="Maximum baseline cases in the review packet (default 20)"
     )
+    parser.add_argument("--packet", help="Existing blinded packet name or identifier for blind-pack")
+    parser.add_argument("--ssh-host", help="Login name or alias to put in the printed Mac commands")
     parser.add_argument(
-        "--ratings", type=Path, help="Complete blinded ratings JSON from the offline viewer"
+        "--ratings",
+        type=Path,
+        help="Complete ratings JSON from the offline viewer, or - for standard input",
     )
     args = parser.parse_args()
     if args.action == "blind":
@@ -83,6 +88,8 @@ def parse():
             parser.error("blind requires --sublist FILE and a positive count")
     elif args.sublist or args.include_provisional or args.count is not None:
         parser.error("--sublist, --include-provisional and --count require blind")
+    if args.action != "blind-pack" and (args.packet is not None or args.ssh_host is not None):
+        parser.error("--packet and --ssh-host require blind-pack")
     if bool(args.ratings) != (args.action == "blind-score"):
         parser.error("--ratings FILE is required only with blind-score")
     if args.action == "gaps":
@@ -321,7 +328,10 @@ def main():
     try:
         args, cfg = parse()
         dest = private_output(args.output_root, cfg)
-        if args.action in ("publish", "diagnose", "gaps", "blind", "blind-score") or args.prepare_github:
+        if (
+            args.action in ("publish", "diagnose", "gaps", "blind", "blind-pack", "blind-score")
+            or args.prepare_github
+        ):
             import fcntl
             from structural_phenotypes.publish import READY, diagnose, mark_ready, publish
 
@@ -333,7 +343,7 @@ def main():
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 raise ValueError("Another run or publication is using this output directory.") from None
-            if args.action in ("blind", "blind-score"):
+            if args.action in ("blind", "blind-pack", "blind-score"):
                 for key in (
                     "OMP_NUM_THREADS",
                     "OPENBLAS_NUM_THREADS",
@@ -341,10 +351,12 @@ def main():
                     "NUMEXPR_NUM_THREADS",
                 ):
                     os.environ[key] = "1"
-                from structural_phenotypes.blind import build, score
+                from structural_phenotypes.blind import build, pack, score
 
                 if args.action == "blind-score":
                     return score(dest, args.ratings)
+                if args.action == "blind-pack":
+                    return pack(dest, args.packet, args.ssh_host or "linux2")
                 return build(dest, args.sublist, args.include_provisional, args.count or 20)
             if args.action == "gaps":
                 from structural_phenotypes.gaps import run_gaps

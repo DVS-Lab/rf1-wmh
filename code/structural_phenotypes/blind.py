@@ -1,4 +1,4 @@
-"""Linux2-only, method-blinded baseline WMH comparison. Never promote audit evidence."""
+"""Private, method-blinded baseline WMH comparison. Never promote audit evidence."""
 
 from __future__ import annotations
 
@@ -11,7 +11,10 @@ from pathlib import Path
 import random
 import re
 import secrets
+import shlex
+import sys
 import tempfile
+import zipfile
 
 import nibabel as nib
 import numpy as np
@@ -340,7 +343,7 @@ def render(folder, image, zooms, labels, order):
     )
 
 
-def reader_hash(reader, packet):
+def reader_hash(reader, packet, export=None):
     """Bind the presented stacks and viewer to the key, omitting the key's own identifier."""
     digest = hashlib.sha256()
     if reader.resolve() != reader:
@@ -349,20 +352,127 @@ def reader_hash(reader, packet):
         if p.is_symlink():
             raise ValueError("Linked review asset")
         if p.is_file() and p.suffix in (".html", ".png"):
-            digest.update(p.relative_to(reader).as_posix().encode())
+            rel = p.relative_to(reader).as_posix()
+            data = p.read_bytes()
+            if export is not None:
+                export(rel, data)
+            digest.update(rel.encode())
             if p.name == "index.html":
-                html = p.read_bytes()
-                if html.count(packet.encode()) != 1:
+                if data.count(packet.encode()) != 1:
                     raise ValueError("Incorrect packet identifier in review page")
-                digest.update(hashlib.sha256(html.replace(packet.encode(), b"__PACKET__")).digest())
-            else:
-                digest.update(bytes.fromhex(sha(p)))
+                data = data.replace(packet.encode(), b"__PACKET__")
+            digest.update(hashlib.sha256(data).digest())
     return digest.hexdigest()
 
 
 def check_policy(root, cases):
     if source_exclusions(root).intersection(c["subject"] for c in cases):
         raise ValueError("Exclusions changed. Stop review and regenerate after a new audit.")
+
+
+def packet_key(dest, packet):
+    if not re.fullmatch("[0-9a-f]{24}", packet):
+        raise ValueError("Use the packet name or its 24-character identifier")
+    folder = dest / ("blind-" + packet)
+    key_path = folder / "coordinator/key.json"
+    if key_path.resolve() != key_path or not key_path.is_file() or sha(key_path)[:24] != packet:
+        raise ValueError("Missing or changed packet key. Check RF1_STRUCTURAL_OUT.")
+    return folder, json.loads(key_path.read_text())
+
+
+def check_reader(folder, packet, key, export=None):
+    if reader_hash(folder / "reader", packet, export) != key["reader_sha256"]:
+        raise ValueError("Review images or viewer changed. Stop review and check the original packet.")
+    check_policy(key["exclusions_root"], key["cases"])
+
+
+def mac_commands(archive, digest, host, packet):
+    """Print commands for the operator. No network connection is made here."""
+    remote = shlex.quote(host + ":" + str(archive))
+    wrapper = Path(__file__).resolve().parent.parent / "run_structural.sh"
+    score_command = shlex.join(
+        [
+            "env",
+            "RF1_STRUCTURAL_OUT=" + str(archive.parent.parent),
+            "RF1_STRUCTURAL_VENV=" + sys.prefix,
+            "bash",
+            str(wrapper),
+            "blind-score",
+            "--ratings",
+            "-",
+        ]
+    )
+    print(
+        f"""
+On your Mac, copy the entire block into Terminal to download, verify and open the reader:
+
+(
+  set -e
+  umask 077
+  folder=$(mktemp -d "$HOME/RF1-review.XXXXXXXX")
+  cd "$folder"
+  scp {remote} reader.zip
+  echo '{digest}  reader.zip' | shasum -a 256 -c -
+  unzip -q reader.zip
+  pwd
+  open "$PWD/{archive.stem}/index.html"
+)
+
+After all readers finish, run this separately on your Mac to send only the final R1 JSON for scoring.
+Adjust the input filename if your browser saved it elsewhere.
+
+ssh -T {host} {shlex.quote(score_command)} < "$HOME/Downloads/ratings-{packet}-R1.json"
+"""
+    )
+
+
+def pack(dest, packet, host):
+    """Export only the exact blinded viewer that was originally generated."""
+    if not re.fullmatch(r"(?:[a-zA-Z0-9_][a-zA-Z0-9_.-]*@)?[a-zA-Z0-9_][a-zA-Z0-9_.-]*", host):
+        raise ValueError("Use --ssh-host with your SSH alias or USER@HOST")
+    if packet is None:
+        choices = sorted(
+            p.name
+            for p in dest.glob("blind-*")
+            if re.fullmatch("blind-[0-9a-f]{24}", p.name) and p.is_dir() and not p.is_symlink()
+        )
+        if not choices:
+            raise ValueError("No completed packet here. Check RF1_STRUCTURAL_OUT or run blind first.")
+        if len(choices) != 1:
+            raise ValueError("Choose one packet with --packet NAME from " + ", ".join(choices))
+        packet = choices[0]
+    packet = packet.removeprefix("blind-")
+    folder, key = packet_key(dest, packet)
+    ids = {case["id"] for case in key["cases"]}
+    check_policy(key["exclusions_root"], key["cases"])
+    name = "rf1-reader-" + packet
+    archive = folder / (name + ".zip")
+    # Only release an archive after verifying the hashes of the exact bytes packaged.
+    with tempfile.TemporaryDirectory(dir=folder, prefix=".packing-") as tmp:
+        staged = Path(tmp) / archive.name
+        with zipfile.ZipFile(staged, "x") as out:
+
+            def add(rel, data):
+                if rel != "index.html":
+                    match = re.fullmatch(r"(c[0-9a-f]{16})/[0-9]+(?:-o)?\.png", rel)
+                    if not match or match[1] not in ids:
+                        raise ValueError("Unexpected file in the blinded viewer")
+                # Fixed ZIP metadata excludes original times, permissions and filesystem paths.
+                info = zipfile.ZipInfo(f"{name}/{rel}")
+                info.external_attr = 0o100600 << 16
+                out.writestr(info, data, compress_type=zipfile.ZIP_DEFLATED, compresslevel=1)
+
+            check_reader(folder, packet, key, add)
+        staged.chmod(0o600)
+        digest = sha(staged)
+        if archive.is_symlink() or (archive.exists() and (not archive.is_file() or sha(archive) != digest)):
+            raise ValueError("Existing reader ZIP differs. Move it aside before exporting again.")
+        if not archive.exists():
+            staged.rename(archive)
+    print(f"Private ZIP for {len(ids)} cases ({archive.stat().st_size / 2**20:.2f} MiB).")
+    print("Contains scan images. Keep the ZIP and extracted viewer private and outside Git.")
+    mac_commands(archive, digest, host, packet)
+    return 0
 
 
 def build(dest, sublist, provisional, count):
@@ -449,8 +559,9 @@ def build(dest, sublist, provisional, count):
     print(
         f"Built {len(paired)} cases, {len(holds)} held, {len(requested)-len(holds)-len(paired)} unsampled."
     )
-    print("Open only this page in a browser on Linux2:", (final / "reader/index.html").as_uri())
-    print("Keep the entire packet private on Linux2. Leave coordinator/ closed until all readers finish.")
+    print("Open on Linux2:", (final / "reader/index.html").as_uri())
+    print("For a private offline copy, run bash code/run_structural.sh blind-pack --packet", packet)
+    print("Keep the original packet on Linux2. Leave coordinator/ closed until all readers finish.")
     return 0
 
 
@@ -462,7 +573,8 @@ def unique_object(pairs):
 
 
 def complete_ratings(path):
-    review = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_object)
+    raw = sys.stdin.read() if path == Path("-") else path.read_text(encoding="utf-8")
+    review = json.loads(raw, object_pairs_hook=unique_object)
     if (
         not isinstance(review, dict)
         or set(review) != {"packet", "reviewer", "date", "complete", "ratings"}
@@ -497,18 +609,12 @@ def complete_ratings(path):
 def score(dest, path):
     review = complete_ratings(path)
     packet = review["packet"]
-    folder = dest / ("blind-" + packet)
+    folder, key = packet_key(dest, packet)
     coordinator = folder / "coordinator"
-    key_path = coordinator / "key.json"
-    if key_path.resolve() != key_path or not key_path.is_file() or sha(key_path)[:24] != packet:
-        raise ValueError("Missing or changed packet key. Check RF1_STRUCTURAL_OUT.")
-    key = json.loads(key_path.read_text())
     cases = key["cases"]
     if set(review["ratings"]) != {c["id"] for c in cases} or not cases:
         raise ValueError("Incomplete review or wrong packet")
-    if reader_hash(folder / "reader", packet) != key["reader_sha256"]:
-        raise ValueError("Review images or viewer changed. Do not decode this packet.")
-    check_policy(key["exclusions_root"], cases)
+    check_reader(folder, packet, key)
     decoded, totals = [], defaultdict(Counter)
     for case in cases:
         for slot, method in case["slots"].items():

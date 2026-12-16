@@ -124,15 +124,49 @@ audit. Exit 3 from that audit is usable when a ready preview was created.
   fresh case order, case codes and independent A–E assignments per case.
   Keep the same packet to resume or obtain a second reading.
 
+### Offline review on a Mac
+
+If the packet has already been built, **skip the build step**. Keep the
+original on Linux2 and use the same `RF1_STRUCTURAL_OUT` as before. Run the
+following on Linux2, replacing `linux2` with the SSH alias or `USER@HOST`
+you normally use from the Mac.
+
+```bash
+cd /ZPOOL/data/projects/rf1-wmh
+git pull --ff-only origin main &&
+bash code/run_structural.sh blind-pack --ssh-host linux2
+```
+
+When there is more than one packet, add `--packet blind-<id>` using the
+folder name from the original viewer link. The command checks the original
+key, the reader contents and current exclusions. It prints the ZIP size and
+two separate Mac commands. It never connects to another machine or uploads
+anything. Repeating it preserves the original case order and letters.
+
+1. Paste the first block, including both parentheses, into a **local Mac
+   Terminal**. It creates a private folder under your home directory, downloads
+   the ZIP with one `scp` call, verifies SHA-256, extracts the viewer and opens
+   it in your browser. Save the displayed folder path. You can disconnect now.
+   To reopen, open the extracted `index.html` and use **Resume** with a saved
+   progress file. No Mac checkout or additional Python environment is needed.
+2. Only the original HTML and expected PNGs are copied. Older packets still
+   display the original Linux2 storage reminder because the page is preserved
+   byte for byte. The ZIP and extracted slices are unencrypted. Use a private
+   study device and keep the folder and JSON downloads out of Git and shared
+   or synced storage. Keep the assignment key and participant list on Linux2.
+3. After all readers finish, use the separate printed `ssh -T` command on the
+   Mac to send the final JSON to the Linux2 scorer over standard input.
+   The command assumes reader R1 and the default Downloads filename. Change
+   the path if needed. Only the final ratings travel back. Scoring writes
+   results on Linux2 and prints their location. Keep the original Linux2
+   packet intact through scoring.
+
 ### Review and decode
 
-1. Open the printed `file:///.../reader/index.html` **in a browser running
-   on Linux2**. Use a Linux2 graphical session if connected over SSH.
-   There is no server or upload. Keep the entire folder on Linux2. The
-   original slices can contain identifying anatomy even with labels removed.
-   Leave `coordinator/` closed until all readers finish. The key is separated
-   by folder, accessible to the account owner. Keep readers away from the
-   original audit tables and named overlays.
+1. Use the downloaded viewer or open the original `reader/index.html` on
+   Linux2. Leave `coordinator/` closed until all readers finish. The key is
+   separated by folder, accessible to the account owner. Keep readers away
+   from the original audit tables and named overlays.
 2. Use a reader code such as `R1`. Scroll through all slices or use the arrow
    keys. Click a contour panel for a larger view beside the FLAIR. Press
    **C** to hide or show contours. Patient left is on the left. The jump
@@ -144,11 +178,11 @@ audit. Exit 3 from that audit is usable when a ready preview was created.
    Select a reason for any concern. **Save progress** downloads a private JSON
    checkpoint. Use **Resume** to load it. There is no automatic save. When
    every letter has a complete rating, use **Finish & export**. Confirm the
-   download before closing. Keep JSON files in private Linux2 storage outside
-   Git. If a second reader is planned, use the same reader page with a fresh
+   download before closing. Keep JSON files private and outside Git.
+   If a second reader is planned, use the same reader page with a fresh
    session and a different code before decoding either review.
-4. After all readings are complete, supply the actual final JSON path for
-   each reader. For example, when one final R1 file is in Downloads, run
+4. Use the Mac return command above or score a file already on Linux2.
+   For example, when a single final R1 file is in Linux2 Downloads, run
 
 ```bash
 cd /ZPOOL/data/projects/rf1-wmh
@@ -460,13 +494,16 @@ Tests generate temporary fabricated records, NIfTI images, FreeSurfer volumes,
 surfaces, headers and logs. The real FSL boundary test skips when FSL is absent.
 
 Local development results on macOS with Python 3.12.14 and FSL 6.0.7.19
-were 77 passed, zero skipped in 72.343 seconds. The ten blinded review tests
+were 81 passed, zero skipped in 80.632 seconds. The 14 blinded review tests
 cover both source modes, archived predictions, changed files, competing
 spatial matches, exclusions, reorientation, thresholding, sampling, incomplete
-ratings and key integrity. A separate offline Chrome test on two synthetic
-cases exercised linked scrolling, enlarged panels, save, resume and export
-with zero external requests. All ten mock ratings decoded and both concerns
-were flagged for second review.
+ratings, private ZIP contents, packet selection, standard input scoring and
+key integrity. A separate test used a two-case packet from the previous
+version, with simulated SCP and SSH. The Mac download block stopped on a
+checksum mismatch. A successful extraction reproduced all 129 reader files
+byte for byte. Chrome exercised linked scrolling, enlarged panels, save,
+resume and export with zero external requests. All ten mock ratings decoded
+and both concerns were flagged for second review.
 
 The gap tests use simulated
 external processing commands and cover retries, separate candidate T1w scans,

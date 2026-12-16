@@ -21,8 +21,10 @@ from the completed audit.
 
 For a [blinded WMH comparison](code/structural_phenotypes/README.md#blinded-wmh-comparison-on-linux2),
 use `bash code/run_structural.sh blind --sublist "$list"` with a private ID list.
-The offline viewer, images, ratings and key stay on Linux2. Historical matches
-require the explicit `--include-provisional` option.
+Historical matches require the explicit `--include-provisional` option.
+Use [blind-pack](code/structural_phenotypes/README.md#offline-review-on-a-mac)
+to copy an existing viewer privately to a Mac in one transfer. The key stays
+on Linux2. Keep the images and ratings out of Git.
 
 ## Repository Layout
 

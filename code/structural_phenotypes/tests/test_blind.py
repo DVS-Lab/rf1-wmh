@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from unittest.mock import patch
 
 import nibabel as nib
@@ -274,6 +275,93 @@ class Packet(unittest.TestCase):
             f.write(" ")
         with self.assertRaisesRegex(ValueError, "changed packet key"):
             blind.score(self.dest, path)
+
+    def test_pack_preserves_existing_viewer_and_excludes_private_files(self):
+        prepare(self.root)
+        packet = self.build()
+        reader = packet / "reader"
+        write(reader / "notes.tsv", "never export this")
+        write(packet / "coordinator" / "scores.tsv", "private")
+        before = {p: sha(p) for p in packet.rglob("*") if p.is_file()}
+        self.assertEqual(blind.pack(self.dest, None, "reader@host.invalid"), 0)
+        [archive] = packet.glob("rf1-reader-*.zip")
+        self.assertEqual(archive.stat().st_mode & 0o777, 0o600)
+        self.assertIn(sha(archive), self.quiet.getvalue())
+        self.assertIn("reader@host.invalid:", self.quiet.getvalue())
+        self.assertIn("--ratings -", self.quiet.getvalue())
+        with zipfile.ZipFile(archive) as z:
+            assets = [reader / "index.html", *reader.rglob("*.png")]
+            self.assertEqual(len(z.namelist()), len(assets))
+            for asset in assets:
+                member = archive.stem + "/" + asset.relative_to(reader).as_posix()
+                self.assertEqual(z.read(member), asset.read_bytes())
+                self.assertEqual(z.getinfo(member).date_time, (1980, 1, 1, 0, 0, 0))
+        self.assertEqual(blind.pack(self.dest, packet.name, "linux2"), 0)
+        self.assertEqual(before, {p: sha(p) for p in before})
+        self.assertFalse(list(self.dest.glob("*/.packing-*")))
+
+    def test_pack_rejects_changed_packet_and_new_exclusions(self):
+        prepare(self.root)
+        packet = self.build()
+        excluded = self.root / "policy/Smith-SRA-00007"
+        excluded.mkdir()
+        with self.assertRaisesRegex(ValueError, "Exclusions"):
+            blind.pack(self.dest, None, "linux2")
+        excluded.rmdir()
+        write(next((packet / "reader").rglob("*.png")), "different")
+        with self.assertRaisesRegex(ValueError, "images or viewer changed"):
+            blind.pack(self.dest, None, "linux2")
+        self.assertFalse(list(packet.rglob("*.zip")))
+        self.assertFalse(list(packet.glob(".packing-*")))
+
+    def test_pack_never_guesses_between_packets_or_runs_shell_input(self):
+        prepare(self.root)
+        one = self.build()
+        two = self.build()
+        for selection, host in [
+            (None, "linux2"),
+            ("../key.json", "linux2"),
+            (one.name, "-oProxyCommand"),
+            (one.name, "example; echo anything"),
+        ]:
+            with self.assertRaises(ValueError):
+                blind.pack(self.dest, selection, host)
+        self.assertFalse(list(self.dest.rglob("*.zip")))
+        self.assertEqual(blind.pack(self.dest, one.name[6:], "linux2"), 0)
+        self.assertEqual(len(list(one.glob("*.zip"))), 1)
+        self.assertFalse(list(two.glob("*.zip")))
+
+    def test_cli_exports_one_packet_and_scores_json_from_stdin(self):
+        prepare(self.root)
+        packet = self.build()
+        args = [sys.executable, "-B", str(MODULE)]
+        options = ["--output-root", str(self.dest), "--config", str(self.root / "config.json")]
+        for extra in (["--publish"], ["--execute"], ["--include-provisional"]):
+            rejected = subprocess.run(args + ["blind-pack"] + options + extra, capture_output=True)
+            self.assertEqual(rejected.returncode, 2)
+        res = subprocess.run(
+            args + ["blind-pack", *options, "--ssh-host", "reader@host.invalid"],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("scp reader@host.invalid:", res.stdout)
+        self.assertIn("shasum -a 256 -c -", res.stdout)
+        self.assertNotIn("sub-00007", res.stdout)
+        self.assertNotIn("key.json", res.stdout)
+        [case] = json.loads((packet / "coordinator/key.json").read_text())["cases"]
+        items = {slot: dict(rating="accept", reason="none") for slot in blind.SLOTS}
+        review = dict(packet=packet.name[6:], reviewer="R1", date="2026-01-13", ratings={case["id"]: items})
+        for complete, rc in [(False, 2), (True, 0)]:
+            result = subprocess.run(
+                args + ["blind-score", *options, "--ratings", "-"],
+                input=json.dumps(dict(review, complete=complete)),
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(result.returncode, rc, result.stderr)
+        [decoded] = list(packet.glob("coordinator/scores-*/decoded.tsv"))
+        self.assertEqual(len(read(decoded)), 5)
 
     def test_cli_uses_private_destination_and_rejects_publish(self):
         prepare(self.root)

@@ -11,16 +11,17 @@ python="$venv/bin/python"
 
 case "${1:-}" in
     -h|--help)
-        echo "Usage: bash code/run_structural.sh [preflight | publish | gaps | blind | blind-score | diagnose [--inspect-masks] [--publish] | <audit options>]"
+        echo "Usage: bash code/run_structural.sh [preflight | publish | gaps | blind | blind-pack | blind-score | diagnose [--inspect-masks] [--publish] | <audit options>]"
         echo "Default: run the audit and prepare a private GitHub preview."
         echo "gaps --session 02 --subjects ID ... [--execute]  Plan or process only missing WMH visits."
         echo "blind --sublist FILE [--include-provisional] [--count N]  Private baseline comparison."
+        echo "blind-pack [--packet ID] [--ssh-host USER@HOST]  Package an existing private reader for offline use."
         echo "blind-score --ratings FILE  Decode a completed offline review privately."
         echo "diagnose: print aggregate checks for the published audit. Add --publish to push counts."
         echo "--inspect-masks: read existing DeepWMH files and summarize source evidence."
         echo "Use RF1_STRUCTURAL_OUT to choose a private output directory."
         exit 0 ;;
-    publish|preflight|diagnose|gaps|blind|blind-score) action="$1"; shift ;;
+    publish|preflight|diagnose|gaps|blind|blind-pack|blind-score) action="$1"; shift ;;
     ""|-*) action=run ;;
     *) echo "Unknown action. See --help." >&2; exit 2 ;;
 esac

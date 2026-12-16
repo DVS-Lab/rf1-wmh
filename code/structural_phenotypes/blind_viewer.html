@@ -110,7 +110,7 @@ fieldset {margin:0; padding:0; border:none; display:flex; flex-direction:column;
   </aside>
 </main>
 <footer>
-  <div id="message" role="status">Save before closing. Keep files on Linux2.</div>
+  <div id="message" role="status">Save before closing. Keep files private.</div>
   <input type="file" id="file" accept=".json" hidden>
   <button id="resume">Resume</button>
   <button id="save">Save progress</button>
@@ -315,7 +315,7 @@ function download(complete) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href),10000);
   dirty = false;
-  message("Check the JSON download on Linux2 before closing. Keep it private.");
+  message("Check the JSON download before closing. Keep it private.");
 }
 $("save").onclick = () => download(false);
 $("finish").onclick = () => download(true);
@@ -341,7 +341,7 @@ $("file").onchange = async ev => {
     $("reader").value = obj.reviewer;
     dirty = false;
     startCase(Math.max(0,cases.findIndex(c => count(c)<5)));
-    message("Ratings restored. Keep downloads on Linux2.");
+    message("Ratings restored. Keep downloads private.");
   } catch {
     message("Could not open this file. Choose a ratings file from this packet.",true);
   }
