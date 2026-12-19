@@ -19,6 +19,11 @@ After publishing, `bash code/run_structural.sh diagnose --publish` shares
 [aggregate diagnostic counts](code/structural_phenotypes/README.md#diagnose-an-already-published-run)
 from the completed audit.
 
+For a [private preliminary FreeSurfer table](code/structural_phenotypes/README.md#private-freesurfer-recovery),
+use `bash code/run_structural.sh recover-fs --sublist "$list"` on Linux2.
+The table distinguishes verified visits from suggested visits and retains
+unassigned reconstruction measurements for review. Keep the list and table outside Git.
+
 For a [blinded WMH comparison](code/structural_phenotypes/README.md#blinded-wmh-comparison-on-linux2),
 use `bash code/run_structural.sh blind --sublist "$list"` with a private ID list.
 Historical matches require the explicit `--include-provisional` option.

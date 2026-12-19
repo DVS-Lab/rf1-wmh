@@ -20,7 +20,7 @@ import nibabel as nib
 import numpy as np
 from PIL import Image
 
-from .core import IMAGE_ERRORS, TRUE, number, sha, write_table
+from .core import IMAGE_ERRORS, TRUE, check_host, number, sha, subject_list, write_table
 from .diagnostics import rows
 from .images import load, quantify, same_grid
 from .inventory import source_exclusions
@@ -39,20 +39,6 @@ HISTORICAL = {
 }
 RATINGS = ("accept", "uncertain", "fail")
 REASONS = ("none", "misses", "spill", "both", "alignment", "image", "other")
-
-
-def subject_list(path):
-    found = set()
-    for line in path.read_text(encoding="utf-8-sig").splitlines():
-        raw = line.partition("#")[0].strip()
-        if not raw:
-            continue
-        if not re.fullmatch(r"(?:sub-)?[0-9]{5}", raw):
-            raise ValueError("Use a private list of five-digit IDs, one per line")
-        found.add("sub-" + raw.removeprefix("sub-"))
-    if not found:
-        raise ValueError("Empty subject list")
-    return found
 
 
 def candidate_pool(run, requested, provisional):
@@ -428,8 +414,7 @@ ssh -T {host} {shlex.quote(score_command)} < "$HOME/Downloads/ratings-{packet}-R
 
 def pack(dest, packet, host):
     """Export only the exact blinded viewer that was originally generated."""
-    if not re.fullmatch(r"(?:[a-zA-Z0-9_][a-zA-Z0-9_.-]*@)?[a-zA-Z0-9_][a-zA-Z0-9_.-]*", host):
-        raise ValueError("Use --ssh-host with your SSH alias or USER@HOST")
+    check_host(host)
     if packet is None:
         choices = sorted(
             p.name

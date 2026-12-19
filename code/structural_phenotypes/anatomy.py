@@ -19,6 +19,13 @@ REF = re.compile(
 )
 
 
+def valid_labels(text):
+    lines = [s.split()[:2] for s in text.splitlines() if s.strip() and not s.lstrip().startswith("#")]
+    return all(
+        [r for r in lines if r[0] == str(v) or r[-1] == k] == [[str(v), k]] for k, v in LABELS.items()
+    )
+
+
 def lookup_table(st, folder):
     choices = [
         st.cfg.get("lut"),
@@ -29,15 +36,7 @@ def lookup_table(st, folder):
         choices.append(Path(os.environ["FREESURFER_HOME"]) / "FreeSurferColorLUT.txt")
     for p in choices:
         if p and Path(p).is_file():
-            lines = [
-                s.split()[:2]
-                for s in st.read(Path(p)).splitlines()
-                if s.strip() and not s.lstrip().startswith("#")
-            ]
-            return str(p), all(
-                [r for r in lines if r[0] == str(v) or r[-1] == k] == [[str(v), k]]
-                for k, v in LABELS.items()
-            )
+            return str(p), valid_labels(st.read(Path(p)))
     return "", False
 
 
@@ -225,7 +224,7 @@ def context_paths(st, sub):
     yield from sorted((st.sra / "logs/runs").glob("*fmriprep-" + sub + ".log"))
 
 
-def compare_original(st, row, original):
+def compare_original(st, row, original, native=()):
     """Record raw T1 candidates for review without assigning a reconstruction.
 
     Canonical orientation only permutes/flips array indices. No interpolation,
@@ -241,22 +240,30 @@ def compare_original(st, row, original):
     except Exception as exc:
         st.issue("unreadable_orig", original, exc)
         return
+
+    def compare(path):
+        try:
+            raw = nib.as_closest_canonical(load(path))
+            same_grid(ref, raw)
+            return "equal" if np.array_equal(voxels, np.asarray(raw.dataobj)) else "different_values"
+        except Exception as exc:
+            if str(exc) != "grid_mismatch":
+                st.issue("orig_comparison_failed", path, exc)
+                return "failed"
+            return "different_grid"
+
     for a in st.acq.values():
         if a["subject"] != row["subject"] or a["modality"] != "T1w" or a["flags"]:
             continue
-        try:
-            raw = nib.as_closest_canonical(load(a["path"]))
-            same_grid(ref, raw)
-            state = "equal" if np.array_equal(voxels, np.asarray(raw.dataobj)) else "different_values"
-        except Exception as exc:
-            if str(exc) != "grid_mismatch":
-                st.issue("orig_comparison_failed", a["path"], exc)
-                continue
-            state = "different_grid"
-        st.link(row["estimate_id"], "orig_comparison", original, a, state)
+        state = compare(a["path"])
+        if state != "failed":
+            st.link(row["estimate_id"], "orig_comparison", original, a, state)
+    for path in native:
+        st.fingerprint(path, False)
+        st.link(row["estimate_id"], "native_comparison_" + original.stem, path, state=compare(path))
 
 
-def reconstruction(st, folder, sub):
+def reconstruction(st, folder, sub, *, recovery=False):
     rid = uid("fs", folder.relative_to(st.sra))
     scripts = folder / "scripts"
     row = dict(
@@ -304,9 +311,19 @@ def reconstruction(st, folder, sub):
     # fMRIPrep evidence can identify discrepancies and reuse but cannot by itself
     # establish which T1s went into an already-existing reconstruction.
     context = []
+    native = []
     for p in context_paths(st, sub):
         if p.is_file():
             st.link(rid, "fmriprep_context", p)
+            if recovery and p.name.endswith("_desc-preproc_T1w.json"):
+                native.extend(
+                    p.with_suffix(ext)
+                    for ext in (".nii.gz", ".nii")
+                    if p.with_suffix(ext).is_file()
+                    and p.with_suffix(ext)
+                    .resolve()
+                    .is_relative_to((st.sra / "derivatives/fmriprep" / sub).resolve())
+                )
             if p.suffix in (".json", ".toml", ".log", ".html", ".txt"):
                 context.append(st.read(p))
             else:
@@ -395,9 +412,9 @@ def reconstruction(st, folder, sub):
     else:
         kind = "single_visit"
     row["classification"] = kind
-    if kind == "unresolved":
+    if kind == "unresolved" or recovery:
         for p in sorted(orig):
-            compare_original(st, row, p)
+            compare_original(st, row, p, native)
     if rec and rec.get("session") and (len(visits) != 1 or label(rec["session"], "ses") not in visits):
         flags.append("record_session_conflict")
     if kind in ("single_visit", "within_visit_composite", "reused"):
@@ -416,7 +433,7 @@ def reconstruction(st, folder, sub):
     return row
 
 
-def anatomy(st):
+def anatomy(st, subjects=None):
     targets = {}
     roots = sorted((st.sra / "derivatives").glob("freesurfer*"))
     for root in roots:
@@ -443,9 +460,17 @@ def anatomy(st):
             except ValueError as exc:
                 st.issue(exc, p)
                 continue
+            if subjects is not None and sub not in subjects:
+                continue
             st.add(sub, "", "freesurfer")
             if sub in st.excluded:
                 continue
+            if subjects is not None:
+                names = re.findall(r"(?:^|[._/])(sub-[a-zA-Z0-9]+)", p.resolve().as_posix())
+                if set(names) - {sub}:
+                    st.blocked.add(sub)
+                    st.issue("reconstruction_identity_conflict", p)
+                    continue
             if p.resolve() in targets:
                 old = targets[p.resolve()]
                 st.link(old["estimate_id"], "reused_reconstruction", p, state="alias")
@@ -454,8 +479,10 @@ def anatomy(st):
                 st.issue("reused_reconstruction", p)
                 continue
             try:
-                row = reconstruction(st, p, sub)
+                row = reconstruction(st, p, sub, recovery=subjects is not None)
                 targets[p.resolve()] = row
                 st.anatomy.append(row)
             except (KeyError, *IMAGE_ERRORS) as exc:
+                if subjects is not None:
+                    st.blocked.add(sub)
                 st.issue("unreadable_reconstruction", p, exc)

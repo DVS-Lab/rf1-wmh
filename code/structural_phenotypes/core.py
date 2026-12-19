@@ -51,6 +51,25 @@ def label(value, prefix="sub"):
     return prefix + "-" + raw
 
 
+def subject_list(path):
+    found = set()
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
+        raw = line.partition("#")[0].strip()
+        if not raw:
+            continue
+        if not re.fullmatch(r"(?:sub-)?[0-9]{5}", raw):
+            raise ValueError("Use a private list of five-digit IDs, one per line")
+        found.add("sub-" + raw.removeprefix("sub-"))
+    if not found:
+        raise ValueError("Empty subject list")
+    return found
+
+
+def check_host(host):
+    if not re.fullmatch(r"(?:[a-zA-Z0-9_][a-zA-Z0-9_.-]*@)?[a-zA-Z0-9_][a-zA-Z0-9_.-]*", host):
+        raise ValueError("Use --ssh-host with your SSH alias or USER@HOST")
+
+
 def entities(name):
     return dict(re.findall(r"(?:^|_)([a-zA-Z0-9]+)-([a-zA-Z0-9]+)(?=[_.]|$)", name))
 
@@ -211,6 +230,9 @@ class Study:
                     self.evidence[str(Path(row["output"]).resolve())].append(row)
                 else:
                     self.issue("invalid_run_manifest", p)
+        self.load_ledger()
+
+    def load_ledger(self):
         if not self.cfg["evidence"]:
             return
         file = Path(self.cfg["evidence"])

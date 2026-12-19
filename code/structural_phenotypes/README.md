@@ -72,6 +72,86 @@ rerun. If publication is blocked, do not copy private audit files into Git.
 | 3 | Private run finished with incomplete coverage or review needs. You may publish if the run printed a ready preview. |
 | 2 | Setup, execution or publication stopped. See the error and, for failed runs, the private `.pending-*/diagnostic.log`. |
 
+## Private FreeSurfer recovery
+
+To recover existing measurements for a defined group, set `list` to a private
+file with one five-digit RF1 ID per line. The `sub-` prefix is optional.
+Keep leading zeros. Repeated IDs produce one row. Include IDs with no known
+scan to account for missing records.
+
+```bash
+cd /ZPOOL/data/projects/rf1-wmh
+git pull --ff-only origin main &&
+bash code/run_structural.sh recover-fs --sublist "$list"
+```
+
+This reads the current scans, reconstruction logs, stats and fMRIPrep records.
+It can run alongside MRIQC. There is no reconstruction, segmentation, network
+transfer or publication step. A previous audit is optional. Use the same
+`RF1_STRUCTURAL_OUT` to include its source-verified DeepWMH results. The
+command checks the source exclusion directory before and after recovery and
+omits excluded IDs. Missing mounts or an unavailable policy stop the run.
+
+Each successful run prints counts and a unique `fs-preliminary-*/preliminary.tsv`
+under the private output root. Exit 0 means the table was written, including
+any missing or uncertain cases. Exit 2 means the command stopped. To copy just
+this table, run the printed `scp` command on your Mac. Supply `--ssh-host USER@HOST`
+to change the printed hostname from `linux2`. Keep all results and the selection
+list private. Recovery never changes the audit receipt or the release preview.
+
+### Reading the preliminary table
+
+Each row represents a **person**. Each reported FreeSurfer volume describes a
+single reconstruction. Never join a suggested visit to behavioral data or
+copy a measurement to multiple visits. Check `visit_confidence` separately
+from the label check and visual QC.
+
+| Visit confidence | Interpretation |
+|---|---|
+| `verified` | Only this level fills `verified_visit`. The audit traced the reconstruction inputs to one visit and found no blocking flags. A later use of that anatomy stays at the original visit. |
+| `supported` | Every numbered original matches raw T1 data or a native fMRIPrep T1 with fully resolved sources at one visit. This fills only `suggested_visit`. Equality requires matching grids and identical voxels after axis permutations and flips. |
+| `suggestive` | Processing records, input names or original-to-T1 transforms point to one visit. Only `suggested_visit` is filled. |
+| `single_available` | A single current T1 visit is the only basis for a suggestion. Historical inputs could differ. |
+| `ambiguous`, `unresolved` | Multiple plausible visits or insufficient evidence. Both visit fields stay empty. |
+| `mixed`, `conflict` | Inputs span visits or records disagree. Keep the estimate unassigned and inspect the private sources. |
+| `longitudinal`, `competing` | A longitudinal product or multiple reconstructions require separate review. No reconstruction is selected. |
+
+`visit_evidence` lists the signals used. Check `t1_visits` and `t1_count` for
+repeats. `fs_status` describes extraction completeness. `complete_candidate`
+means all seven numbers were recovered, including any provisional hippocampal
+values. `partial_candidate` retains usable sides and independent measures.
+`no_record` and `no_reconstruction` distinguish missing records from missing
+derivatives. Review any processing, identity or build concern before use.
+`visual_qc` stays `unreviewed`.
+
+Volumes are in mm³. Hippocampal values use `Volume_mm3` from `aseg.stats`
+with the left and right names and IDs 17 and 53. Entorhinal values use `GrayVol`
+in the respective Desikan–Killiany `aparc.stats`. Each bilateral sum requires
+both sides from the same reconstruction. eTIV uses the `aseg.stats` header.
+Blank cells indicate missing or held results. The two DeepWMH columns refer
+only to their named sessions in the last validated private preview. They
+do not imply a match to the FreeSurfer anatomy. `no_snapshot` or
+`snapshot_unavailable` leaves these columns empty.
+
+`hippocampal_lut` records the independent label check. `checked_local` uses
+`--lut FILE`, the reconstruction, the subjects directory or `FREESURFER_HOME`.
+If no local table is found, recovery tries a single read from the installed
+`/ZPOOL/data/tools/fmriprep-25.2.5.simg` with Apptainer or Singularity. Set
+`FMRIPREP_IMAGE` to an absolute path to another trusted local image if needed.
+`checked_image` requires the exact FreeSurfer build and both label mappings.
+`build_unconfirmed` or `unavailable` leaves correctly named and numbered
+hippocampal volumes provisional. A conflicting table withholds hippocampal
+values. To recheck, rerun with `--lut /path/to/FreeSurferColorLUT.txt` from
+the corresponding installation.
+
+`summary.txt` contains exact private counts. `paste_back.txt` gives an
+aggregate for review with counts below ten suppressed. `reconstructions.tsv` preserves the
+original audit fields, stats checks and additional evidence for each
+reconstruction. An original `lut_unverified` flag can coexist with a later
+`checked_image` result. Use `sources.tsv` for links, `discrepancies.tsv` for
+exceptions and `run_manifest.json` for settings, revision and input fingerprints.
+These detailed files remain on Linux2.
+
 ## Blinded WMH comparison on Linux2
 
 Start from the same private audit directory used for the structural preview.
@@ -494,7 +574,16 @@ Tests generate temporary fabricated records, NIfTI images, FreeSurfer volumes,
 surfaces, headers and logs. The real FSL boundary test skips when FSL is absent.
 
 Local development results on macOS with Python 3.12.14 and FSL 6.0.7.19
-were 81 passed, zero skipped in 80.632 seconds. The 14 blinded review tests
+were 96 passed, zero skipped in 86.067 seconds. The 15 recovery tests cover
+visit evidence, exact image comparisons, repeated scans, conflicting records,
+mixed visits, partial statistics, label and build checks, exclusions, private
+output, and an optional validated DeepWMH snapshot. The image lookup test ran
+the production shell fragment with a simulated local container runtime.
+Three separate wrapper runs produced byte-identical preliminary tables from
+the same synthetic roster. Real Linux2 image contents and visit evidence
+must be checked at run time.
+
+The 14 blinded review tests
 cover both source modes, archived predictions, changed files, competing
 spatial matches, exclusions, reorientation, thresholding, sampling, incomplete
 ratings, private ZIP contents, packet selection, standard input scoring and

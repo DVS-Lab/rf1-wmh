@@ -1,4 +1,4 @@
-"""Run with python -B code/structural_phenotypes {preflight,run,publish,diagnose,gaps,blind,blind-pack,blind-score} --output-root ..."""
+"""Run with python -B code/structural_phenotypes ACTION --output-root ..."""
 
 from __future__ import annotations
 
@@ -41,7 +41,17 @@ def parse():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument(
         "action",
-        choices=["preflight", "run", "publish", "diagnose", "gaps", "blind", "blind-pack", "blind-score"],
+        choices=[
+            "preflight",
+            "run",
+            "publish",
+            "diagnose",
+            "gaps",
+            "recover-fs",
+            "blind",
+            "blind-pack",
+            "blind-score",
+        ],
     )
     parser.add_argument(
         "--publish", action="store_true", help="Publish only the aggregate diagnostic report"
@@ -66,7 +76,9 @@ def parse():
         "--execute", action="store_true", help="Run missing WMH jobs instead of previewing them"
     )
     parser.add_argument("--choose-t1", action="append", default=[], metavar="ID=BIDS_FILENAME")
-    parser.add_argument("--sublist", type=Path, help="Private list of five-digit IDs for baseline review")
+    parser.add_argument(
+        "--sublist", type=Path, help="Private list of five-digit IDs for blind or recover-fs"
+    )
     parser.add_argument(
         "--include-provisional",
         action="store_true",
@@ -86,10 +98,16 @@ def parse():
     if args.action == "blind":
         if not args.sublist or (args.count is not None and args.count < 1):
             parser.error("blind requires --sublist FILE and a positive count")
-    elif args.sublist or args.include_provisional or args.count is not None:
-        parser.error("--sublist, --include-provisional and --count require blind")
-    if args.action != "blind-pack" and (args.packet is not None or args.ssh_host is not None):
-        parser.error("--packet and --ssh-host require blind-pack")
+    elif args.include_provisional or args.count is not None:
+        parser.error("--include-provisional and --count require blind")
+    if args.action == "recover-fs" and not args.sublist:
+        parser.error("recover-fs requires --sublist FILE")
+    if args.sublist and args.action not in ("blind", "recover-fs"):
+        parser.error("--sublist requires blind or recover-fs")
+    if args.action != "blind-pack" and args.packet is not None:
+        parser.error("--packet requires blind-pack")
+    if args.action not in ("blind-pack", "recover-fs") and args.ssh_host is not None:
+        parser.error("--ssh-host requires blind-pack or recover-fs")
     if bool(args.ratings) != (args.action == "blind-score"):
         parser.error("--ratings FILE is required only with blind-score")
     if args.action == "gaps":
@@ -329,7 +347,8 @@ def main():
         args, cfg = parse()
         dest = private_output(args.output_root, cfg)
         if (
-            args.action in ("publish", "diagnose", "gaps", "blind", "blind-pack", "blind-score")
+            args.action
+            in ("publish", "diagnose", "gaps", "recover-fs", "blind", "blind-pack", "blind-score")
             or args.prepare_github
         ):
             import fcntl
@@ -343,7 +362,7 @@ def main():
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 raise ValueError("Another run or publication is using this output directory.") from None
-            if args.action in ("blind", "blind-pack", "blind-score"):
+            if args.action in ("blind", "blind-pack", "blind-score", "recover-fs"):
                 for key in (
                     "OMP_NUM_THREADS",
                     "OPENBLAS_NUM_THREADS",
@@ -351,6 +370,10 @@ def main():
                     "NUMEXPR_NUM_THREADS",
                 ):
                     os.environ[key] = "1"
+                if args.action == "recover-fs":
+                    from structural_phenotypes.recovery import recover
+
+                    return recover(args, cfg, dest, git(HERE.parents[1], "rev-parse", "HEAD"))
                 from structural_phenotypes.blind import build, pack, score
 
                 if args.action == "blind-score":

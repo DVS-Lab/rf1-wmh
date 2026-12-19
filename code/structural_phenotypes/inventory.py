@@ -181,8 +181,9 @@ def read_scan(st, path, sub, ses, modality):
         st.issue(row["flags"], path)
 
 
-def scan_bids(st):
-    for root in sorted(st.bids.glob("sub-*")):
+def scan_bids(st, subjects=None):
+    roots = st.bids.glob("sub-*") if subjects is None else (st.bids / sub for sub in subjects)
+    for root in sorted(roots):
         if not root.is_dir():
             continue
         try:
